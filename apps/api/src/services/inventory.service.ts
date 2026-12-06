@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@restai/db";
 
 /**
@@ -158,7 +158,10 @@ export async function deductForOrder(params: {
           .set({
             current_stock: sql`(${schema.inventoryItems.current_stock}::numeric - ${deductQty})`,
           })
-          .where(eq(schema.inventoryItems.id, inventoryItemId));
+          // track_stock = false (nước đá, nước lọc…): vẫn ghi dòng consumption bên dưới
+          // để báo cáo giá vốn đủ, nhưng tồn đứng yên — không ai ghi phiếu nhập mấy thứ
+          // này, trừ mãi chỉ ra số âm vô nghĩa che mất món âm thật.
+          .where(and(eq(schema.inventoryItems.id, inventoryItemId), eq(schema.inventoryItems.track_stock, true)));
 
         await tx.insert(schema.inventoryMovements).values({
           item_id: inventoryItemId,

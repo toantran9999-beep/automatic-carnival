@@ -1,0 +1,11 @@
+-- Mặt hàng KHÔNG theo dõi tồn (anh Toàn chốt 06/12/2026).
+--
+-- Nước đá, bình nước lọc: trừ theo từng ly nhưng không ai ghi phiếu nhập → tồn âm
+-- hàng nghìn kg, che mất những món âm thật cần kiểm kê. Hạt rang cũng vậy cho tới khi
+-- có luồng "đóng gói xong → nhập kho qua bot".
+--
+-- track_stock = false:
+--   - đơn bán VẪN ghi dòng consumption (báo cáo giá vốn còn đủ),
+--   - nhưng current_stock KHÔNG đổi,
+--   - và mặt hàng ra khỏi cảnh báo sắp hết, kiểm kê, danh sách tồn của bot.
+ALTER TABLE "inventory_items" ADD COLUMN IF NOT EXISTS "track_stock" boolean DEFAULT true NOT NULL;

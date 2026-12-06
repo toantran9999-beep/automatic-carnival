@@ -782,7 +782,8 @@ export async function voidOrder(params: {
         await tx
           .update(schema.inventoryItems)
           .set({ current_stock: sql`(${schema.inventoryItems.current_stock}::numeric + ${m.quantity})` })
-          .where(eq(schema.inventoryItems.id, m.item_id));
+          // Mặt hàng không theo dõi tồn: lúc bán đã không trừ thì lúc hủy cũng không cộng.
+          .where(and(eq(schema.inventoryItems.id, m.item_id), eq(schema.inventoryItems.track_stock, true)));
         await tx.insert(schema.inventoryMovements).values({
           item_id: m.item_id,
           type: "adjustment",

@@ -55,7 +55,7 @@ export function ItemsTab({
   onNewItem: () => void;
   onEditItem: (item: any) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const printLabels = usePrintInventoryLabels();
   const deleteItem = useDeleteInventoryItem();
 
@@ -63,7 +63,9 @@ export function ItemsTab({
   /** Nhóm người dùng tự bấm mở/đóng. Chưa đụng tới thì theo mặc định thông minh. */
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
 
+  // Mặt hàng không theo dõi tồn (nước đá…) không bao giờ "sắp hết".
   const isLow = (item: any) =>
+    item.track_stock !== false &&
     parseFloat(item.current_stock ?? "0") < parseFloat(item.min_stock ?? "0");
 
   const categories = useMemo(() => {
@@ -255,6 +257,13 @@ export function ItemsTab({
                             {formatCurrency(item.cost_per_unit ?? 0)}/{item.unit}
                           </span>
 
+                          {item.track_stock === false ? (
+                          <div className="shrink-0 text-right">
+                            <p className="text-xs text-muted-foreground">
+                              {lang === "vi" ? "Không theo dõi tồn" : "Not tracked"}
+                            </p>
+                          </div>
+                          ) : (
                           <div className="shrink-0 text-right">
                             <p
                               className={cn(
@@ -271,6 +280,7 @@ export function ItemsTab({
                               {t("inventory.minShort")} {formatQty(item.min_stock)}
                             </p>
                           </div>
+                          )}
 
                           {/* h-11 w-11: máy quầy bấm bằng ngón tay, vùng bấm ≥44px. */}
                           <div className="flex shrink-0 gap-0.5">

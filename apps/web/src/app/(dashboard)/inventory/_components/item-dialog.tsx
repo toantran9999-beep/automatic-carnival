@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Input } from "@restai/ui/components/input";
 import { Label } from "@restai/ui/components/label";
 import { Button } from "@restai/ui/components/button";
+import { Switch } from "@restai/ui/components/switch";
 import {
   Select,
   SelectTrigger,
@@ -38,6 +39,7 @@ const EMPTY = {
   packSize: "1",
   packLabel: "",
   categoryId: NO_CATEGORY,
+  trackStock: true,
 };
 
 /**
@@ -79,6 +81,7 @@ export function ItemDialog({
             packSize: String(parseFloat(item.pack_size ?? "1")),
             packLabel: item.pack_label ?? "",
             categoryId: item.category_id ?? NO_CATEGORY,
+            trackStock: item.track_stock !== false,
           }
         : EMPTY,
     );
@@ -103,6 +106,7 @@ export function ItemDialog({
         await updateItem.mutateAsync({
           id: item.id,
           ...shared,
+          trackStock: form.trackStock,
           // PATCH nhận null để gỡ nhóm; POST thì zod đòi uuid nên phải bỏ hẳn khoá.
           categoryId: form.categoryId === NO_CATEGORY ? null : form.categoryId,
         });
@@ -280,6 +284,29 @@ export function ItemDialog({
               </p>
             )}
           </div>
+
+          {/* Chỉ khi sửa: mặt hàng mới luôn theo dõi tồn. Tắt cho thứ quán không ghi
+              phiếu nhập (nước đá, nước lọc) — đơn bán vẫn ghi tiêu hao để tính giá vốn,
+              nhưng tồn đứng yên và không cảnh báo / kiểm kê nữa. */}
+          {isEdit && (
+            <div className="flex items-start justify-between gap-3 rounded-md border border-border p-3">
+              <div className="min-w-0">
+                <Label htmlFor="itemTrackStock">
+                  {lang === "vi" ? "Theo dõi tồn kho" : "Track stock"}
+                </Label>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {lang === "vi"
+                    ? "Tắt cho thứ không ghi phiếu nhập (nước đá, nước lọc): vẫn tính giá vốn, không trừ tồn, không cảnh báo."
+                    : "Off for things never received (ice, water): cost still counted, stock not deducted, no alerts."}
+                </p>
+              </div>
+              <Switch
+                id="itemTrackStock"
+                checked={form.trackStock}
+                onCheckedChange={(v) => setForm({ ...form, trackStock: v })}
+              />
+            </div>
+          )}
 
           <div className="flex flex-col gap-2">
             <Button type="submit" disabled={pending || !form.name}>

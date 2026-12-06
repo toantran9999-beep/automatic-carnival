@@ -8,6 +8,8 @@ import {
   createInventoryMovementSchema,
   createStockReceiptSchema,
   createStockIssueSchema,
+  createStocktakeSchema,
+  inventoryReportQuerySchema,
   idParamSchema,
   movementQuerySchema,
 } from "@restai/validators";
@@ -31,6 +33,10 @@ inventory.use("*", requireBranch);
 // --- Alerts ---
 
 // GET /alerts - Items where current_stock < min_stock
+//
+// Chỉ mặt hàng đang dùng + có theo dõi tồn + có đặt mức tối thiểu. Trước 06/12/2026
+// không lọc is_active/track_stock nên hàng đã ẩn và nước đá (không ai ghi nhập) cứ
+// nằm mãi trong cảnh báo — báo sai nhiều thì người ta thôi đọc.
 inventory.get("/alerts", requirePermission("inventory:read"), async (c) => {
   const tenant = c.get("tenant") as any;
 
@@ -42,15 +48,21 @@ inventory.get("/alerts", requirePermission("inventory:read"), async (c) => {
       current_stock: schema.inventoryItems.current_stock,
       min_stock: schema.inventoryItems.min_stock,
       cost_per_unit: schema.inventoryItems.cost_per_unit,
+      pack_size: schema.inventoryItems.pack_size,
+      pack_label: schema.inventoryItems.pack_label,
     })
     .from(schema.inventoryItems)
     .where(
       and(
         eq(schema.inventoryItems.branch_id, tenant.branchId),
         eq(schema.inventoryItems.organization_id, tenant.organizationId),
+        eq(schema.inventoryItems.is_active, true),
+        eq(schema.inventoryItems.track_stock, true),
+        sql`${schema.inventoryItems.min_stock}::numeric > 0`,
         sql`${schema.inventoryItems.current_stock}::numeric < ${schema.inventoryItems.min_stock}::numeric`,
       ),
-    );
+    )
+    .orderBy(schema.inventoryItems.name);
 
   return c.json({ success: true, data: result });
 });
@@ -378,6 +390,7 @@ inventory.get("/items", requirePermission("inventory:read"), async (c) => {
       pack_size: schema.inventoryItems.pack_size,
       pack_label: schema.inventoryItems.pack_label,
       is_active: schema.inventoryItems.is_active,
+      track_stock: schema.inventoryItems.track_stock,
       category_id: schema.inventoryItems.category_id,
       // Kèm tên nhóm để trang Kho hàng gom nhóm được mà không phải gọi thêm lượt nữa.
       category_name: schema.inventoryCategories.name,
@@ -561,6 +574,7 @@ inventory.patch(
       packSize: z.number().positive().optional(),
       packLabel: z.string().max(50).optional().nullable(),
       isActive: z.boolean().optional(),
+      trackStock: z.boolean().optional(),
     }),
   ),
   async (c) => {
@@ -611,6 +625,7 @@ inventory.patch(
     if (body.packSize !== undefined) updateData.pack_size = String(body.packSize);
     if (body.packLabel !== undefined) updateData.pack_label = body.packLabel || null;
     if (body.isActive !== undefined) updateData.is_active = body.isActive;
+    if (body.trackStock !== undefined) updateData.track_stock = body.trackStock;
 
     const [updated] = await db
       .update(schema.inventoryItems)
@@ -914,6 +929,192 @@ inventory.post(
     });
 
     return c.json({ success: true, data: movements }, 201);
+  },
+);
+
+/**
+ * POST /stocktake - Kiểm kê theo SỐ ĐẾM THẬT (bot Quản Gia + về sau trang Kho).
+ *
+ * Khác /issues (nhận chênh lệch): ở đây nhận số đếm, máy chủ tự tính
+ * lệch = đếm − tồn máy NGAY TRONG transaction, có khoá dòng (FOR UPDATE). Bên gọi
+ * mà tự đọc tồn rồi tự trừ thì đơn bán chen vào giữa lúc đếm sẽ làm lệch số.
+ *
+ * Ghi một dòng `adjustment` có dấu (movementSign('adjustment') = +1, số âm = thiếu).
+ * Lệch 0 vẫn ghi — đó là bằng chứng "đã đếm, khớp", báo cáo cần ngày kiểm kê gần nhất.
+ */
+inventory.post(
+  "/stocktake",
+  requirePermission("inventory:create"),
+  zValidator("json", createStocktakeSchema),
+  async (c) => {
+    const body = c.req.valid("json");
+    const user = c.get("user") as any;
+    const tenant = c.get("tenant") as any;
+
+    const itemIds = [...new Set(body.lines.map((l) => l.itemId))];
+    if (itemIds.length !== body.lines.length) {
+      return c.json(
+        { success: false, error: { code: "BAD_REQUEST", message: "Một mặt hàng xuất hiện hai lần trong phiếu kiểm kê" } },
+        400,
+      );
+    }
+
+    const owned = await db
+      .select({ id: schema.inventoryItems.id })
+      .from(schema.inventoryItems)
+      .where(
+        and(
+          inArray(schema.inventoryItems.id, itemIds),
+          eq(schema.inventoryItems.branch_id, tenant.branchId),
+          eq(schema.inventoryItems.organization_id, tenant.organizationId),
+        ),
+      );
+    if (owned.length !== itemIds.length) {
+      return c.json(
+        { success: false, error: { code: "NOT_FOUND", message: t(c, "inventory_item_not_found") } },
+        404,
+      );
+    }
+
+    const sign = movementSign("adjustment");
+    const result = await db.transaction(async (tx) => {
+      const out: { itemId: string; before: number; counted: number; delta: number }[] = [];
+      for (const line of body.lines) {
+        const [item] = await tx
+          .select({ current_stock: schema.inventoryItems.current_stock })
+          .from(schema.inventoryItems)
+          .where(eq(schema.inventoryItems.id, line.itemId))
+          .limit(1)
+          .for("update");
+        const before = Number(item!.current_stock);
+        // numeric(10,3): làm tròn 3 số lẻ để lệch 0 không thành 0.0000001
+        const delta = Math.round((line.counted - before) * 1000) / 1000;
+
+        await tx.insert(schema.inventoryMovements).values({
+          item_id: line.itemId,
+          type: "adjustment",
+          quantity: String(delta),
+          reference: "Kiểm kê",
+          notes: body.reason,
+          created_by: user.sub,
+        });
+        await tx
+          .update(schema.inventoryItems)
+          .set({ current_stock: sql`(${schema.inventoryItems.current_stock}::numeric + ${sign * delta})` })
+          .where(eq(schema.inventoryItems.id, line.itemId));
+
+        out.push({ itemId: line.itemId, before, counted: line.counted, delta });
+      }
+      return out;
+    });
+
+    return c.json({ success: true, data: result }, 201);
+  },
+);
+
+/**
+ * GET /report?startDate&endDate - Nhập / tiêu hao / hủy / kiểm kê theo kỳ (ngày VN).
+ *
+ * - `nhap_tien`: Σ quantity × unit_cost của phiếu nhập (XU) — giá thật lúc nhập.
+ * - `tieu_hao_tien`: Σ consumption × cost_per_unit HIỆN TẠI (XU) — là ƯỚC TÍNH, vì
+ *   dòng tự trừ theo đơn không lưu giá; chỉ tính món đã có định lượng.
+ * - `kiem_ke_lech`: dòng adjustment có reference 'Kiểm kê'; `hoan_huy_don`: adjustment
+ *   do hủy đơn trả lại. Tách riêng vì gộp chung là đọc nhầm hủy đơn thành hao hụt.
+ *
+ * Khoảng ngày so trên created_at bằng mốc giờ VN (AT TIME ZONE) chứ không to_char từng
+ * dòng — bảng movements có hơn trăm nghìn dòng tự trừ.
+ */
+inventory.get(
+  "/report",
+  requirePermission("inventory:read"),
+  zValidator("query", inventoryReportQuerySchema),
+  async (c) => {
+    const tenant = c.get("tenant") as any;
+    const { startDate, endDate } = c.req.valid("query");
+    if (startDate > endDate) {
+      return c.json({ success: false, error: { code: "BAD_REQUEST", message: "startDate > endDate" } }, 400);
+    }
+
+    const m = schema.inventoryMovements;
+    const i = schema.inventoryItems;
+    const from = sql`(${startDate}::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')`;
+    const to = sql`((${endDate}::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')`;
+
+    const rows = await db
+      .select({
+        item_id: i.id,
+        name: i.name,
+        unit: i.unit,
+        pack_size: i.pack_size,
+        pack_label: i.pack_label,
+        track_stock: i.track_stock,
+        is_active: i.is_active,
+        category_name: schema.inventoryCategories.name,
+        current_stock: i.current_stock,
+        min_stock: i.min_stock,
+        cost_per_unit: i.cost_per_unit,
+        nhap_sl: sql<string>`coalesce(sum(${m.quantity}) filter (where ${m.type} = 'purchase'), 0)`,
+        nhap_tien: sql<string>`coalesce(sum(${m.quantity} * coalesce(${m.unit_cost}, 0)) filter (where ${m.type} = 'purchase'), 0)`,
+        so_phieu_nhap: sql<number>`(count(*) filter (where ${m.type} = 'purchase'))::int`,
+        tieu_hao_sl: sql<string>`coalesce(sum(${m.quantity}) filter (where ${m.type} = 'consumption'), 0)`,
+        huy_sl: sql<string>`coalesce(sum(${m.quantity}) filter (where ${m.type} in ('waste', 'issue')), 0)`,
+        kiem_ke_lech: sql<string>`coalesce(sum(${m.quantity}) filter (where ${m.type} = 'adjustment' and ${m.reference} = 'Kiểm kê'), 0)`,
+        hoan_huy_don: sql<string>`coalesce(sum(${m.quantity}) filter (where ${m.type} = 'adjustment' and ${m.notes} like 'Hoàn kho:%'), 0)`,
+      })
+      .from(m)
+      .innerJoin(i, eq(i.id, m.item_id))
+      .leftJoin(schema.inventoryCategories, eq(schema.inventoryCategories.id, i.category_id))
+      .where(
+        and(
+          eq(i.branch_id, tenant.branchId),
+          eq(i.organization_id, tenant.organizationId),
+          sql`${m.created_at} >= ${from}`,
+          sql`${m.created_at} < ${to}`,
+        ),
+      )
+      .groupBy(i.id, schema.inventoryCategories.name)
+      .orderBy(i.name);
+
+    // Lần kiểm kê gần nhất của từng mặt hàng (mọi thời gian, không theo kỳ)
+    const lastCount = await db
+      .select({
+        item_id: m.item_id,
+        luc: sql<string>`max(${m.created_at})`,
+      })
+      .from(m)
+      .innerJoin(i, eq(i.id, m.item_id))
+      .where(and(eq(i.branch_id, tenant.branchId), eq(m.type, "adjustment"), eq(m.reference, "Kiểm kê")))
+      .groupBy(m.item_id);
+    const kk = new Map(lastCount.map((r) => [r.item_id, r.luc]));
+
+    const items = rows.map((r) => {
+      const tieuHao = Number(r.tieu_hao_sl) - Number(r.hoan_huy_don);
+      return {
+        ...r,
+        nhap_sl: Number(r.nhap_sl),
+        nhap_tien: Math.round(Number(r.nhap_tien)),
+        tieu_hao_sl: tieuHao,
+        tieu_hao_tien: Math.round(tieuHao * r.cost_per_unit),
+        huy_sl: Number(r.huy_sl),
+        kiem_ke_lech: Number(r.kiem_ke_lech),
+        hoan_huy_don: Number(r.hoan_huy_don),
+        current_stock: Number(r.current_stock),
+        min_stock: Number(r.min_stock),
+        pack_size: Number(r.pack_size),
+        kiem_ke_gan_nhat: kk.get(r.item_id) ?? null,
+      };
+    });
+
+    return c.json({
+      success: true,
+      data: {
+        startDate,
+        endDate,
+        tong_nhap: items.reduce((s, x) => s + x.nhap_tien, 0),
+        tong_tieu_hao: items.reduce((s, x) => s + x.tieu_hao_tien, 0),
+        items,
+      },
+    });
   },
 );
 

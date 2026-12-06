@@ -62,6 +62,12 @@ export const inventoryItems = pgTable("inventory_items", {
   pack_label: varchar("pack_label", { length: 50 }),
   /** Ngừng dùng thì ẩn, KHÔNG xoá — movements còn trỏ vào, mà đó là dấu vết đối soát. */
   is_active: boolean("is_active").default(true).notNull(),
+  /**
+   * false = không theo dõi tồn (nước đá, nước lọc, hạt rang tạm thời): đơn bán vẫn
+   * ghi dòng consumption để tính giá vốn, nhưng current_stock đứng yên và mặt hàng ra
+   * khỏi cảnh báo / kiểm kê. Migration 0018.
+   */
+  track_stock: boolean("track_stock").default(true).notNull(),
 });
 
 export const inventoryMovements = pgTable("inventory_movements", {

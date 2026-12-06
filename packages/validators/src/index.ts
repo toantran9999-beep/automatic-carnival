@@ -290,6 +290,33 @@ export const createStockIssueSchema = z.object({
   reason: z.string().min(1).max(500),
 });
 
+/**
+ * Kiểm kê theo SỐ ĐẾM THẬT (không phải chênh lệch). Máy chủ tự tính lệch = đếm − tồn
+ * máy ngay trong transaction có khoá dòng, để đơn bán chen giữa lúc đếm không làm
+ * lệch số. Người gọi (bot, trang Kho) không bao giờ phải tự trừ.
+ */
+export const createStocktakeSchema = z.object({
+  lines: z
+    .array(
+      z.object({
+        itemId: z.string().uuid(),
+        /** Số đếm được, theo ĐƠN VỊ GỐC (g/ml/cái) — đã nhân pack_size ở phía gọi. */
+        counted: z.number().min(0).max(10_000_000),
+      }),
+    )
+    .min(1)
+    .max(200),
+  reason: z.string().min(1).max(500),
+});
+
+const vnDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
+
+/** Báo cáo nhập/xuất kho theo kỳ — ngày theo giờ VN. */
+export const inventoryReportQuerySchema = z.object({
+  startDate: vnDate,
+  endDate: vnDate,
+});
+
 // Report validators
 export const reportQuerySchema = z.object({
   startDate: z.string(),

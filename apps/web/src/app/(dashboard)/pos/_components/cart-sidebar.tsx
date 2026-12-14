@@ -249,7 +249,7 @@ export function CartSidebar({
             {hasUnpaid && (
               <div className="mt-2 space-y-1.5 border-t pt-2">
                 <h3 className="flex items-center gap-1.5 pl-1 text-[11px] font-bold uppercase text-muted-foreground">
-                  <UtensilsCrossed className="h-3.5 w-3.5 text-primary" />
+                  <UtensilsCrossed className="h-3.5 w-3.5 text-accent-text" />
                   {lang === "vi" ? "Món đã gửi" : "Sent"}
                 </h3>
                 {allOrderedItems.map((item: any) => {
@@ -318,7 +318,7 @@ export function CartSidebar({
                 ? t("pos.total")
                 : lang === "vi" ? "Cần thanh toán" : "Total due"}
             </span>
-            <span className="text-2xl font-extrabold tabular-nums text-primary">
+            <span className="text-2xl font-extrabold tabular-nums text-accent-text">
               {formatCurrency(cart.length > 0 ? total : unpaidTotal)}
             </span>
           </div>

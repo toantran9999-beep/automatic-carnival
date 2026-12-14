@@ -30,7 +30,7 @@ export function StatCard({
   value,
   icon: Icon,
   description,
-  iconColor = "text-primary",
+  iconColor = "text-accent-text",
   iconBg = "bg-primary/10",
 }: StatCardProps) {
   return (

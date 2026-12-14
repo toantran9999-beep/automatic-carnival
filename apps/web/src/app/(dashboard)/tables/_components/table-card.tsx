@@ -213,7 +213,7 @@ export function TableCard({
               {table.activeSession.customerName}
             </span>
           )}
-          <span className="block text-lg font-bold text-primary tabular-nums leading-tight">
+          <span className="block text-lg font-bold text-accent-text tabular-nums leading-tight">
             {formatCurrency(table.activeSession.total)}
           </span>
           {table.activeSession.itemSummary && (

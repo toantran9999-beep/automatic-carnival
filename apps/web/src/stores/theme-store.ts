@@ -1,31 +1,32 @@
 "use client";
 
 import { create } from "zustand";
+import { applyAccentTokens } from "@/lib/accent-tokens";
 
 export type ThemeMode = "dark" | "light";
 
 export const ACCENTS: { id: string; label: string; hex: string }[] = [
+  { id: "xanhdam", label: "Xanh đậm", hex: "#1e6b3c" },
   { id: "matcha", label: "Xanh matcha", hex: "#7aa653" },
   { id: "indochine", label: "Vàng Đông Dương", hex: "#c79a2e" },
-  { id: "terracotta", label: "Terracotta gạch", hex: "#b06b4e" },
+  // #b06b4e cũ: chữ trắng chỉ 4,2:1. Máy đã lưu màu cũ được đổi tự động (xem readInitial).
+  { id: "terracotta", label: "Terracotta gạch", hex: "#a56549" },
   { id: "jade", label: "Xanh ngọc", hex: "#5a9d8c" },
 ];
 
 const THEME_KEY = "toda_theme";
 const ACCENT_KEY = "toda_accent";
-const DEFAULT_THEME: ThemeMode = "dark";
-const DEFAULT_ACCENT = "#7aa653";
+// ⚠️ Mặc định chỉ áp cho máy CHƯA TỪNG chọn. Phải khớp script đầu trang (app/layout.tsx).
+const DEFAULT_THEME: ThemeMode = "light";
+const DEFAULT_ACCENT = "#1e6b3c";
 
-function applyTheme(theme: ThemeMode) {
+/** Nền sáng/tối đổi thì màu chữ nhấn cũng phải tính lại, nên luôn áp cả hai. */
+function apply(theme: ThemeMode, accent: string) {
   if (typeof document === "undefined") return;
   const el = document.documentElement;
   el.classList.toggle("dark", theme === "dark");
   el.classList.toggle("light", theme === "light");
-}
-
-function applyAccent(hex: string) {
-  if (typeof document === "undefined") return;
-  document.documentElement.style.setProperty("--accent-runtime", hex);
+  applyAccentTokens(el, accent, theme === "dark");
 }
 
 function readInitial(): { theme: ThemeMode; accent: string } {
@@ -33,7 +34,11 @@ function readInitial(): { theme: ThemeMode; accent: string } {
     return { theme: DEFAULT_THEME, accent: DEFAULT_ACCENT };
   }
   const theme = (localStorage.getItem(THEME_KEY) as ThemeMode) || DEFAULT_THEME;
-  const accent = localStorage.getItem(ACCENT_KEY) || DEFAULT_ACCENT;
+  let accent = localStorage.getItem(ACCENT_KEY) || DEFAULT_ACCENT;
+  if (accent.toLowerCase() === "#b06b4e") {
+    accent = "#a56549";
+    localStorage.setItem(ACCENT_KEY, accent);
+  }
   return { theme, accent };
 }
 
@@ -52,18 +57,18 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   accent: initial.accent,
   setTheme: (theme) => {
     if (typeof localStorage !== "undefined") localStorage.setItem(THEME_KEY, theme);
-    applyTheme(theme);
+    apply(theme, get().accent);
     set({ theme });
   },
   toggleTheme: () => {
     const next: ThemeMode = get().theme === "dark" ? "light" : "dark";
     if (typeof localStorage !== "undefined") localStorage.setItem(THEME_KEY, next);
-    applyTheme(next);
+    apply(next, get().accent);
     set({ theme: next });
   },
   setAccent: (accent) => {
     if (typeof localStorage !== "undefined") localStorage.setItem(ACCENT_KEY, accent);
-    applyAccent(accent);
+    apply(get().theme, accent);
     set({ accent });
   },
 }));

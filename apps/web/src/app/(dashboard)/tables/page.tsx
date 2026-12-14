@@ -416,7 +416,7 @@ export default function TablesPage() {
             className={cn(
               "flex h-9 shrink-0 items-center gap-2 rounded-lg border px-2.5 text-xs font-medium transition-colors",
               withBillOnly
-                ? "border-primary bg-primary/10 text-primary"
+                ? "border-primary bg-primary/10 text-accent-text"
                 : "bg-background text-muted-foreground hover:bg-muted"
             )}
           >
@@ -469,7 +469,7 @@ export default function TablesPage() {
                 {lang === "vi" ? "Mang về" : "Takeaway"}
                 {/* Số đơn hiện ngay trên nhãn để đứng ở khu nào cũng biết còn đơn chưa thu tiền */}
                 {takeawayList.length > 0 && (
-                  <span className="rounded-full bg-primary/15 px-1.5 text-xs font-bold tabular-nums text-primary">
+                  <span className="rounded-full bg-primary/15 px-1.5 text-xs font-bold tabular-nums text-accent-text">
                     {takeawayList.length}
                   </span>
                 )}
@@ -538,7 +538,7 @@ export default function TablesPage() {
                 {takeawayList.map((o) => (
                   <div key={o.id} className="rounded-2xl p-4 flex flex-col gap-2 bg-card border">
                     <div className="flex items-start justify-between gap-2">
-                      <span className="inline-flex min-w-0 items-center gap-1 text-xs font-semibold text-primary">
+                      <span className="inline-flex min-w-0 items-center gap-1 text-xs font-semibold text-accent-text">
                         <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
                         #{o.order_number}
                       </span>
@@ -546,7 +546,7 @@ export default function TablesPage() {
                           để. Với đơn mang về con số này còn đáng giá hơn ở bàn: đơn
                           nằm đó tới khi thu tiền, treo lâu là dấu hiệu có chuyện. */}
                       <div className="flex shrink-0 flex-col items-end gap-0.5">
-                        <span className="text-sm font-bold text-primary tabular-nums">
+                        <span className="text-sm font-bold text-accent-text tabular-nums">
                           {formatCurrency(o.total)}
                         </span>
                         {o.created_at && (
@@ -572,7 +572,7 @@ export default function TablesPage() {
                         <button
                           type="button"
                           onClick={() => router.push(`/pos?takeout=1&addToOrderId=${o.id}`)}
-                          className="h-11 w-full rounded-lg border border-primary/40 px-3 text-sm font-semibold text-primary transition-colors hover:bg-primary/10"
+                          className="h-11 w-full rounded-lg border border-primary/40 px-3 text-sm font-semibold text-accent-text transition-colors hover:bg-primary/10"
                         >
                           + {lang === "vi" ? "Thêm món" : "Add items"}
                         </button>

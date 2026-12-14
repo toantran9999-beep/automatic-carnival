@@ -83,7 +83,7 @@ export function OpenTakeawayDialog({
               {orders.map((o) => (
                 <div key={o.id} className="rounded-lg border border-border p-3">
                   <div className="flex items-start gap-2">
-                    <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-sm font-semibold text-primary">
+                    <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-sm font-semibold text-accent-text">
                       <ShoppingBag className="h-4 w-4 shrink-0" />
                       <span className="truncate">
                         #{o.order_number}

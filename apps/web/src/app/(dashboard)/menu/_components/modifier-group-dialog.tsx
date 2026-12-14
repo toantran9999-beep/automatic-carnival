@@ -311,7 +311,7 @@ export function ModifierGroupDialog({
                       </div>
                       <span className="text-sm ml-1">{mod.name}</span>
                       {idx === 0 && (
-                        <span className="text-[10px] text-primary font-medium ml-1">(mặc định)</span>
+                        <span className="text-[10px] text-accent-text font-medium ml-1">(mặc định)</span>
                       )}
                       {mod.price !== 0 && (
                         <span className={`text-xs font-medium ml-1 ${mod.price > 0 ? "text-muted-foreground" : "text-emerald-600 dark:text-emerald-400"}`}>
@@ -381,7 +381,7 @@ export function ModifierGroupDialog({
                         onClick={() => handleModChange(idx, "inputType", kind)}
                         className={`h-8 rounded-md border px-2.5 text-xs font-medium transition-colors ${
                           mod.inputType === kind
-                            ? "border-primary bg-primary/10 text-primary"
+                            ? "border-primary bg-primary/10 text-accent-text"
                             : "border-border text-muted-foreground hover:border-primary/40"
                         }`}
                       >

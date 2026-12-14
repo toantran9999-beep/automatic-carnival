@@ -170,7 +170,7 @@ export function CloseShiftDialog({
         <div className="space-y-3 text-sm">
           {shift.daySummary && (
             <div className="space-y-1 rounded-lg border border-primary/30 bg-primary/5 p-3">
-              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-primary">
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-accent-text">
                 {vi ? "Tổng quan cả ngày" : "Full-day overview"}
               </p>
               <Row

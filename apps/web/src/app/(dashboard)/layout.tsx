@@ -699,7 +699,7 @@ export default function DashboardLayout({
                   className={cn(
                     "relative flex min-w-0 flex-col items-center justify-center gap-1 px-1 transition-colors",
                     active
-                      ? "text-primary"
+                      ? "text-accent-text"
                       : "text-foreground/65 hover:text-foreground active:text-foreground"
                   )}
                 >

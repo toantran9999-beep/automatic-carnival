@@ -99,7 +99,7 @@ export function OpenTablesDialog({
                 return (
                   <div key={tb.id} className="rounded-lg border border-border p-3">
                     <div className="flex items-center gap-2">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-sm font-bold tabular-nums text-primary">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-sm font-bold tabular-nums text-accent-text">
                         {tb.number}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-sm font-medium">

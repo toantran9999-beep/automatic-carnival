@@ -32,7 +32,7 @@ export function ClockNow({ className }: { className?: string }) {
         (className ?? "")
       }
     >
-      <Clock className="h-3.5 w-3.5 text-primary" />
+      <Clock className="h-3.5 w-3.5 text-accent-text" />
       {now}
     </div>
   );

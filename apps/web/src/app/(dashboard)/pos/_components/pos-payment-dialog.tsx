@@ -392,7 +392,7 @@ export function PosPaymentDialog({
       <DialogContent className="max-w-md overflow-x-hidden">
         <DialogHeader>
           <DialogTitle className="text-xl font-bold flex items-center gap-2">
-            <Printer className="h-5 w-5 text-primary" />
+            <Printer className="h-5 w-5 text-accent-text" />
             {lang === "vi" ? `Thanh toán Đơn hàng #${orderNumber}` : `Pay Order #${orderNumber}`}
           </DialogTitle>
         </DialogHeader>
@@ -412,7 +412,7 @@ export function PosPaymentDialog({
               </div>
               <div className="flex justify-between gap-3 font-bold text-lg border-t pt-2 mt-1">
                 <span className="min-w-0">{t("pos.total")}</span>
-                <span className="shrink-0 tabular-nums text-primary">{formatCurrency(totalAmount)}</span>
+                <span className="shrink-0 tabular-nums text-accent-text">{formatCurrency(totalAmount)}</span>
               </div>
             </div>
 
@@ -437,7 +437,7 @@ export function PosPaymentDialog({
                       onClick={() => setMethod(item.id)}
                       className={`flex min-h-16 flex-col items-center justify-center p-3 rounded-xl border text-sm gap-1.5 transition-all font-medium ${
                         active
-                          ? "border-primary bg-primary/5 text-primary shadow-sm"
+                          ? "border-primary bg-primary/5 text-accent-text shadow-sm"
                           : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                       }`}
                     >
@@ -486,7 +486,7 @@ export function PosPaymentDialog({
               <div className="space-y-3 rounded-xl border bg-muted/20 p-4 animate-in fade-in duration-200">
                 <div className="flex items-center justify-between gap-3">
                   <div className="font-semibold flex items-center gap-2">
-                    <Clock3 className="h-4 w-4 text-primary" />
+                    <Clock3 className="h-4 w-4 text-accent-text" />
                     {transferStatus}
                   </div>
                   <Button
@@ -646,7 +646,7 @@ export function PosPaymentDialog({
                 variant="outline"
                 onClick={() => handlePaymentSubmit(true)}
                 disabled={processing}
-                className="h-16 w-full whitespace-normal px-2 text-base font-bold leading-tight border-2 border-primary text-primary"
+                className="h-16 w-full whitespace-normal px-2 text-base font-bold leading-tight border-2 border-primary text-accent-text"
               >
                 <Printer className="h-5 w-5 shrink-0" />
                 {lang === "vi" ? "Thu tiền & IN" : "Pay & print"}

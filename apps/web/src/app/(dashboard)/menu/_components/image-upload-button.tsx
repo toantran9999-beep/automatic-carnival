@@ -89,7 +89,7 @@ export function ImageUploadButton({
         {uploadType === "menu" && (
           <button
             type="button"
-            className="text-xs text-primary hover:text-primary/80 flex items-center gap-1 disabled:text-muted-foreground"
+            className="text-xs text-accent-text hover:text-primary/80 flex items-center gap-1 disabled:text-muted-foreground"
             onClick={handleGenerateAiImage}
             disabled={
               !canGenerateAiImage ||

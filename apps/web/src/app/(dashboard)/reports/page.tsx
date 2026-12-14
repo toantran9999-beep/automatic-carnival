@@ -356,7 +356,7 @@ export default function ReportsPage() {
       {effectiveAll && (salesData?.branches?.length ?? 0) > 0 && (
         <div className="rounded-xl border bg-card p-4">
           <h3 className="font-semibold flex items-center gap-2 mb-3">
-            <Building2 className="h-4 w-4 text-primary" />
+            <Building2 className="h-4 w-4 text-accent-text" />
             {t("reports.revenueByBranch")}
           </h3>
           <div className="space-y-2">

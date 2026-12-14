@@ -16,7 +16,7 @@ const buttonVariants = cva(
         secondary:
           "bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80",
         ghost: "hover:bg-accent hover:text-accent-foreground",
-        link: "text-primary underline-offset-4 hover:underline",
+        link: "text-accent-text underline-offset-4 hover:underline",
       },
       // ⚠️ Máy quầy bấm bằng ngón tay: vùng bấm phải ≥44×44 (CONVENTIONS.md).
       // Hình nút cố tình chỉ nhích 4px để bố cục cũ không xô; phần còn thiếu do

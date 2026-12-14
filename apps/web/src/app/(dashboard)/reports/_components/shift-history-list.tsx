@@ -26,7 +26,7 @@ export function ShiftHistoryList() {
   return (
     <div className="rounded-xl border bg-card p-4">
       <h3 className="mb-3 flex items-center gap-2 font-semibold">
-        <Clock className="h-4 w-4 text-primary" />
+        <Clock className="h-4 w-4 text-accent-text" />
         {vi ? "Lịch sử ca làm việc" : "Shift history"}
       </h3>
 

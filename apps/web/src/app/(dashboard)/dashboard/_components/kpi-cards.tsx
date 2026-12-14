@@ -144,7 +144,7 @@ export function KpiCards({ data, isLoading }: KpiCardsProps) {
                   <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{card.foot}</p>
                 )}
                 {clickable && (
-                  <p className="mt-1 text-xs font-medium text-primary">
+                  <p className="mt-1 text-xs font-medium text-accent-text">
                     {t("dashboard.seeDetail", "Xem chi tiết")}
                   </p>
                 )}

@@ -114,7 +114,7 @@ export function StaffGrid({
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
                       <div className={`h-10 w-10 rounded-full flex items-center justify-center ${isInactive ? "bg-muted" : "bg-primary/10"}`}>
-                        <span className={`text-sm font-bold ${isInactive ? "text-muted-foreground" : "text-primary"}`}>
+                        <span className={`text-sm font-bold ${isInactive ? "text-muted-foreground" : "text-accent-text"}`}>
                           {member.name
                             .split(" ")
                             .map((n: string) => n[0])

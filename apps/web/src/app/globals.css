@@ -10,66 +10,73 @@
    Đã sống nhiều tháng với lỗi này trước khi phát hiện (2026-07-27). */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* TODA POS design tokens — accent matcha #7aa653 (đổi 1 dòng để sang vàng #c79a2e / terracotta #b06b4e). */
+/* TODA POS design tokens (Đợt 1, 12/2026): nền trắng/xanh lá theo mẫu bản 2.
+   Màu nhấn đổi lúc chạy: `lib/accent-tokens.ts` tính `--accent-runtime`, `--accent-ink`
+   (chữ trên nút), `--accent-text` (chữ nhấn ≥ 4,5:1), `--accent-graphic` (biểu đồ ≥ 3:1).
+   Giá trị dưới đây chỉ là dự phòng khi script đầu trang chưa chạy (xanh đậm, nền sáng).
+   ⚠️ Đổi --card / --background thì sửa cả màu nền trong lib/accent-tokens.ts. */
 :root {
-  --accent-runtime: #7aa653; /* đổi runtime qua bộ chọn Giao diện; mặc định matcha */
-  --background: oklch(0.955 0.008 95);
-  --foreground: oklch(0.26 0.02 255);
-  --card: oklch(0.995 0.003 95);
-  --card-foreground: oklch(0.26 0.02 255);
-  --popover: oklch(0.995 0.003 95);
-  --popover-foreground: oklch(0.26 0.02 255);
+  --accent-runtime: #1e6b3c;
+  --accent-ink: #ffffff;
+  --accent-text: #1e6b3c;
+  --accent-graphic: #1e6b3c;
+  --background: #f3f5f2;
+  --foreground: #131a15;
+  --card: #ffffff;
+  --card-foreground: #131a15;
+  --popover: #ffffff;
+  --popover-foreground: #131a15;
   --primary: var(--accent-runtime);
-  --primary-foreground: #ffffff;
-  --secondary: oklch(0.975 0.008 95);
-  --secondary-foreground: oklch(0.26 0.02 255);
-  --muted: oklch(0.975 0.007 95);
-  --muted-foreground: oklch(0.5 0.016 255);
-  --accent: oklch(0.975 0.008 95);
-  --accent-foreground: oklch(0.26 0.02 255);
-  --destructive: #e0795a;
+  --primary-foreground: var(--accent-ink);
+  --secondary: #eff2ee;
+  --secondary-foreground: #131a15;
+  --muted: #eff2ee;
+  --muted-foreground: #525d56;
+  --accent: #e6eae5;
+  --accent-foreground: #131a15;
+  --destructive: #b8401a;
   --destructive-foreground: #ffffff;
-  --border: oklch(0.885 0.01 95);
-  --input: oklch(0.92 0.008 95);
+  --border: #dfe4de;
+  --input: #dfe4de;
   --ring: var(--accent-runtime);
   --radius: 0.875rem;
-  --sidebar: oklch(0.99 0.006 95);
-  --sidebar-foreground: oklch(0.26 0.02 255);
+  --sidebar: #ffffff;
+  --sidebar-foreground: #131a15;
   --sidebar-primary: var(--accent-runtime);
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: oklch(0.975 0.008 95);
-  --sidebar-accent-foreground: oklch(0.26 0.02 255);
-  --sidebar-border: oklch(0.92 0.008 95);
+  --sidebar-primary-foreground: var(--accent-ink);
+  --sidebar-accent: #eff2ee;
+  --sidebar-accent-foreground: #131a15;
+  --sidebar-border: #dfe4de;
   --sidebar-ring: var(--accent-runtime);
 }
 
 .dark {
-  --background: oklch(0.175 0.012 250);
-  --foreground: oklch(0.955 0.008 95);
-  --card: oklch(0.215 0.012 250);
-  --card-foreground: oklch(0.955 0.008 95);
-  --popover: oklch(0.215 0.012 250);
-  --popover-foreground: oklch(0.955 0.008 95);
+  --background: #0d110f;
+  --foreground: #eaefeb;
+  --card: #151a17;
+  --card-foreground: #eaefeb;
+  --popover: #151a17;
+  --popover-foreground: #eaefeb;
   --primary: var(--accent-runtime);
-  --primary-foreground: #ffffff;
-  --secondary: oklch(0.255 0.013 250);
-  --secondary-foreground: oklch(0.955 0.008 95);
-  --muted: oklch(0.205 0.012 250);
-  --muted-foreground: oklch(0.66 0.012 250);
-  --accent: oklch(0.255 0.013 250);
-  --accent-foreground: oklch(0.955 0.008 95);
-  --destructive: #e0795a;
-  --destructive-foreground: #ffffff;
-  --border: oklch(0.30 0.012 250);
-  --input: oklch(0.205 0.012 250);
+  --primary-foreground: var(--accent-ink);
+  --secondary: #1b211e;
+  --secondary-foreground: #eaefeb;
+  --muted: #1b211e;
+  --muted-foreground: #a2ada6;
+  --accent: #232a26;
+  --accent-foreground: #eaefeb;
+  --destructive: #ff8a5c;
+  --destructive-foreground: #131a15;
+  --border: #28302b;
+  --input: #28302b;
   --ring: var(--accent-runtime);
-  --sidebar: oklch(0.135 0.013 250);
-  --sidebar-foreground: oklch(0.955 0.008 95);
+  --sidebar: #111613;
+  --sidebar-foreground: #eaefeb;
   --sidebar-primary: var(--accent-runtime);
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: oklch(0.215 0.012 250);
-  --sidebar-accent-foreground: oklch(0.955 0.008 95);
-  --sidebar-border: oklch(0.255 0.012 250);
+  --sidebar-primary-foreground: var(--accent-ink);
+  --sidebar-accent: #1b211e;
+  --sidebar-accent-foreground: #eaefeb;
+  --sidebar-border: #28302b;
   --sidebar-ring: var(--accent-runtime);
 }
 
@@ -112,6 +119,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-accent-text: var(--accent-text);
+  --color-accent-graphic: var(--accent-graphic);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);

@@ -4,6 +4,7 @@ import "./globals.css";
 import { Providers } from "@/components/providers";
 import { ServiceWorkerRegister } from "@/components/sw-register";
 import { Toaster } from "sonner";
+import { applyAccentTokens } from "@/lib/accent-tokens";
 
 const beVietnamPro = Be_Vietnam_Pro({
   subsets: ["latin", "vietnamese"],
@@ -47,7 +48,8 @@ export default function RootLayout({
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('toda_theme')||'dark';var a=localStorage.getItem('toda_accent')||'#7aa653';var e=document.documentElement;e.classList.add(t);e.style.setProperty('--accent-runtime',a);var m=navigator.userAgent.match(/Chrome\\/(\\d+)/);if(m&&+m[1]<100){e.classList.add('legacy-webview');}}catch(e){document.documentElement.classList.add('dark');}})();`,
+            // Mặc định 'light' + '#1e6b3c' phải khớp stores/theme-store.ts.
+            __html: `(function(){var e=document.documentElement;try{var t=localStorage.getItem('toda_theme')||'light';var a=localStorage.getItem('toda_accent')||'#1e6b3c';e.classList.add(t);(${applyAccentTokens.toString()})(e,a,t==='dark');var m=navigator.userAgent.match(/Chrome\\/(\\d+)/);if(m&&+m[1]<100){e.classList.add('legacy-webview');}}catch(x){e.classList.add('light');}})();`,
           }}
         />
       </head>

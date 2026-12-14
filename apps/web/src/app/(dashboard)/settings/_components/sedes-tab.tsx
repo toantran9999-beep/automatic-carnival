@@ -276,7 +276,7 @@ export function SedesTab() {
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-4">
-                    <div className="flex items-center justify-center h-10 w-10 rounded-full bg-primary/10 text-primary border border-primary/20">
+                    <div className="flex items-center justify-center h-10 w-10 rounded-full bg-primary/10 text-accent-text border border-primary/20">
                       <Store className="h-5 w-5" />
                     </div>
                     <div>

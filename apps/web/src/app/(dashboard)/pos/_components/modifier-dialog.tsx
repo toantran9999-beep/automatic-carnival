@@ -239,7 +239,7 @@ export function ModifierDialog({
             )}
             <div className="min-w-0">
               <p className="truncate">{item.name}</p>
-              <p className="text-sm font-normal text-primary">{formatCurrency(item.price)}</p>
+              <p className="text-sm font-normal text-accent-text">{formatCurrency(item.price)}</p>
             </div>
           </DialogTitle>
         </DialogHeader>

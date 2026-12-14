@@ -59,7 +59,7 @@ export function CustomItemDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <PencilLine className="h-5 w-5 text-primary" />
+            <PencilLine className="h-5 w-5 text-accent-text" />
             {vi ? "Món nhập tay" : "Custom item"}
           </DialogTitle>
         </DialogHeader>

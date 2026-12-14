@@ -10,6 +10,19 @@ import { Button } from "@restai/ui/components/button";
 import { cn } from "@/lib/utils";
 import { useThemeStore, ACCENTS } from "@/stores/theme-store";
 
+/** Trắng hay mực trên nền `hex` — cùng quy tắc với `--accent-ink` (lib/accent-tokens.ts). */
+function inkOn(hex: string): string {
+  const lum = (h: string) => {
+    const f = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+    const [r, g, b] = [1, 3, 5].map((i) => f(parseInt(h.slice(i, i + 2), 16) / 255));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const l = lum(hex);
+  const vsWhite = 1.05 / (l + 0.05);
+  const vsInk = (l + 0.05) / (lum("#131a15") + 0.05);
+  return vsWhite >= vsInk ? "#ffffff" : "#131a15";
+}
+
 export function ThemeSwitcher() {
   const theme = useThemeStore((s) => s.theme);
   const accent = useThemeStore((s) => s.accent);
@@ -52,7 +65,7 @@ export function ThemeSwitcher() {
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             Màu nhấn
           </p>
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-5 gap-2">
             {ACCENTS.map((a) => {
               const active = accent.toLowerCase() === a.hex.toLowerCase();
               return (
@@ -68,7 +81,11 @@ export function ThemeSwitcher() {
                   style={{ backgroundColor: a.hex }}
                 >
                   {active && (
-                    <Check className="absolute inset-0 m-auto h-4 w-4 text-white drop-shadow" />
+                    // Dấu tích đặt trên chính màu đó: màu sáng (matcha, vàng) dùng tích mực.
+                    <Check
+                      className="absolute inset-0 m-auto h-4 w-4"
+                      style={{ color: inkOn(a.hex) }}
+                    />
                   )}
                 </button>
               );

@@ -545,7 +545,7 @@ export default function PosPage() {
       {/* Nói rõ đang thêm vào đơn nào — không có dòng này thì màn hình y hệt lúc bán
           đơn mới, nhân viên dễ tưởng mình đang mở đơn thứ hai cho cùng một khách. */}
       {addToOrderId && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-semibold text-primary">
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-semibold text-accent-text">
           <span>
             {lang === "vi"
               ? "Đang thêm món vào đơn mang về đang mở"

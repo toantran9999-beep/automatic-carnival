@@ -260,7 +260,7 @@ export function ProductDialog({
                       className="flex items-center justify-between rounded-md border border-border bg-background px-3 py-2"
                     >
                       <div className="flex items-center gap-2">
-                        <Link2 className="h-3.5 w-3.5 text-primary" />
+                        <Link2 className="h-3.5 w-3.5 text-accent-text" />
                         <span className="text-sm font-medium">{g.name}</span>
                         <span className="text-[10px] text-muted-foreground">
                           ({g.modifiers?.length ?? 0} {t("menu.modifiers")})

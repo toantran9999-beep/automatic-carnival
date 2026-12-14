@@ -17,6 +17,7 @@ Thước đo: `bash scripts/dem-code-goc.sh` (thêm `--file` để in từng fil
 |---|---|---|---|
 | 28/10/2026 | (đo đầu) | **37.917** / 233 file | Mốc ban đầu, tính mọi file trong git trừ lockfile/ảnh |
 | 28/10/2026 | 0 | **25.262** / 182 file (−12.655) | Gỡ Bếp/KDS, tích điểm/coupon, khách tự gọi QR (số liệu: 0 lượt dùng), nút "QR bàn", cửa tự đăng ký tổ chức `POST /api/auth/register` (đang mở công khai), `proxy.ts` rỗng, `.agents/skills` bên thứ ba, `PHASE-A-CHANGELOG.md` |
+| 14/12/2026 | 1 (giao 1) | **23.884** / 179 file (−918 so với 24.802 trước giao) | Gỡ hoá đơn (`/api/invoices`), duyệt phiên khách, gán phục vụ cho bàn. 0 lượt dùng thật, nhưng máy quầy tự gọi ~23.400 lượt/8 ngày (~18% tải API). Bảng DB để nguyên. Commit 26101de |
 
 ## Còn lại sau đợt 0 (theo khu)
 
@@ -41,4 +42,4 @@ Thước đo: `bash scripts/dem-code-goc.sh` (thêm `--file` để in từng fil
 - 0/15.353 đơn từng có `discount ≠ 0` hay gắn `customer_id`, nên gỡ coupon/điểm không đổi tiền đơn nào.
 - Tài khoản vai trò `kitchen`: 1 cái, đã khoá, chưa từng đăng nhập.
 - Còn dùng: `spaces` (khu vực bàn), `shifts`, mọi bảng đơn/thanh toán/kho/menu.
-- Chưa quyết: `invoices` (0 dòng, route `/api/invoices` còn) và `orgs` (route quản lý đa tổ chức). Soát ở đợt 1/6.
+- `invoices`: route đã gỡ 14/12/2026 (bảng rỗng còn trong DB). Còn chưa quyết: `orgs` (route quản lý đa tổ chức), soát ở đợt 6.

@@ -183,7 +183,8 @@ export function NotificationBell() {
       <div className="relative" ref={panelRef}>
         <button
           onClick={handleTogglePanel}
-          className="relative p-2 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          aria-label={t("notifications.title")}
+          className="tap-44 relative flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
         >
           <Bell className="h-5 w-5" />
           {unreadCount > 0 && (

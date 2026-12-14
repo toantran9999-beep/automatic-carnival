@@ -398,6 +398,7 @@ export const translations = {
     },
     tables: {
       title: "Bàn ăn",
+      errorLoad: "Lỗi tải sơ đồ bàn",
       spaces: "Khu vực",
       downloadQR: "Tải mã QR",
       addTable: "Thêm bàn",
@@ -1274,6 +1275,7 @@ export const translations = {
     },
     tables: {
       title: "Tables",
+      errorLoad: "Failed to load tables",
       spaces: "Spaces",
       downloadQR: "Download QR",
       addTable: "Add Table",

@@ -351,7 +351,6 @@ export const updateBranchSettingsSchema = z.object({
   currency: z.string().length(3).optional(),
   settings: z.record(z.unknown()).optional(),
   inventoryEnabled: z.boolean().optional(),
-  waiterTableAssignmentEnabled: z.boolean().optional(),
   printMode: z.enum(["combined", "per_item"]).optional(),
   printDriver: z.enum(["browser_print", "rawbt_intent", "android_bridge"]).optional(),
   // Ẩn mục "POS (Bán hàng)" trên menu — nhân viên vào POS qua màn Bàn ăn (chọn bàn/mang về)

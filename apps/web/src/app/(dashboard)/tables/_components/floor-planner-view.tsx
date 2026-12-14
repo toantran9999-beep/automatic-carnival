@@ -13,11 +13,6 @@ import { useUpdateTablePosition } from "@/hooks/use-tables";
 import { useTranslation } from "@/stores/lang-store";
 import { plannerStatusColors } from "./constants";
 
-interface TableServiceRequestIndicator {
-  type: "request_bill" | "call_waiter";
-  customerName: string;
-}
-
 /**
  * Bảng màu theo KHU VỰC, dùng cho chế độ `layoutOnly`.
  * Cố ý KHÔNG dùng màu trạng thái (xanh trống / đỏ có khách) — ở màn sắp xếp,
@@ -34,15 +29,13 @@ const ZONE_PALETTE = [
 
 export function FloorPlannerView({
   tables,
-  requestByTableId,
   layoutOnly = false,
   zoneOrder,
 }: {
   tables: any[];
-  requestByTableId?: Record<string, TableServiceRequestIndicator>;
   /**
    * Chế độ SƠ ĐỒ PHÂN BỔ cho quản lý: chỉ vị trí, khu vực, sức chứa.
-   * KHÔNG màu trạng thái, KHÔNG chuông gọi phục vụ, KHÔNG chữ trống/có khách.
+   * KHÔNG màu trạng thái, KHÔNG chữ trống/có khách.
    * ⚠️ Đây chỉ là lớp hiển thị — trang gọi nó phải KHÔNG TẢI dữ liệu khách về
    * máy ngay từ đầu, chứ không phải tải rồi ẩn đi.
    */
@@ -50,7 +43,6 @@ export function FloorPlannerView({
   /** Thứ tự khu vực, để mỗi khu ăn một màu ổn định. */
   zoneOrder?: string[];
 }) {
-  const requests = requestByTableId ?? {};
   const { t, lang } = useTranslation();
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -232,13 +224,6 @@ export function FloorPlannerView({
             const colors = layoutOnly
               ? ZONE_PALETTE[(zoneIdx >= 0 ? zoneIdx : 0) % ZONE_PALETTE.length]
               : plannerStatusColors[table.status] || plannerStatusColors.available;
-            // Ở chế độ sắp xếp thì không có chuông gọi phục vụ nào cả.
-            const serviceRequest = layoutOnly ? undefined : requests[table.id];
-            const hasServiceRequest = !!serviceRequest;
-            const requestOutline =
-              serviceRequest?.type === "request_bill"
-                ? "ring-2 ring-blue-500/70"
-                : "ring-2 ring-orange-500/70";
 
             return (
               <div
@@ -248,7 +233,6 @@ export function FloorPlannerView({
                   "absolute rounded-lg border-2 flex flex-col items-center justify-center select-none transition-shadow",
                   colors.bg,
                   colors.border,
-                  hasServiceRequest && requestOutline,
                   isBeingDragged ? "shadow-lg z-50 opacity-90" : "shadow-sm hover:shadow-md cursor-grab",
                 )}
                 style={{
@@ -271,21 +255,6 @@ export function FloorPlannerView({
                   <span className={cn("text-[9px] mt-0.5", colors.text)}>
                     {t(`tables.${table.status === "available" ? "free" : table.status}`)}
                   </span>
-                )}
-                {serviceRequest && (
-                  <span
-                    title={`${serviceRequest.customerName}: ${
-                      serviceRequest.type === "request_bill"
-                        ? t("customer.requestBill")
-                        : t("customer.callingStaff")
-                    }`}
-                    className={cn(
-                      "absolute -top-1 -right-1 h-3 w-3 rounded-full border border-background shadow-sm",
-                      serviceRequest.type === "request_bill"
-                        ? "bg-blue-500"
-                        : "bg-orange-500"
-                    )}
-                  />
                 )}
               </div>
             );

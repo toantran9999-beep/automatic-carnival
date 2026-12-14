@@ -30,7 +30,6 @@ export default function PosSettingsPage() {
   const [form, setForm] = useState({
     hidePosNav: false,
     inventoryEnabled: false,
-    waiterTableAssignmentEnabled: false,
     showBestSellers: true,
     bestSellersLimit: "10",
     bestSellersDays: "30",
@@ -42,7 +41,6 @@ export default function PosSettingsPage() {
     setForm({
       hidePosNav: s.hide_pos_nav ?? false,
       inventoryEnabled: s.inventory_enabled ?? false,
-      waiterTableAssignmentEnabled: s.waiter_table_assignment_enabled ?? false,
       // Chưa có khóa = BẬT (tính năng mặc định bật sẵn).
       showBestSellers: s.show_best_sellers ?? true,
       bestSellersLimit: String(s.best_sellers_limit ?? 10),
@@ -55,7 +53,6 @@ export default function PosSettingsPage() {
       await updateBranch.mutateAsync({
         hidePosNav: form.hidePosNav,
         inventoryEnabled: form.inventoryEnabled,
-        waiterTableAssignmentEnabled: form.waiterTableAssignmentEnabled,
         showBestSellers: form.showBestSellers,
         bestSellersLimit: Math.min(Math.max(parseInt(form.bestSellersLimit, 10) || 10, 3), 30),
         bestSellersDays: Math.min(Math.max(parseInt(form.bestSellersDays, 10) || 30, 1), 365),
@@ -95,15 +92,6 @@ export default function PosSettingsPage() {
             <Switch
               checked={form.hidePosNav}
               onCheckedChange={(v) => setForm({ ...form, hidePosNav: v })}
-            />
-          </SettingRow>
-          <SettingRow
-            label={t("settings.waiterAssignment")}
-            help={t("settings.waiterAssignmentHelp")}
-          >
-            <Switch
-              checked={form.waiterTableAssignmentEnabled}
-              onCheckedChange={(v) => setForm({ ...form, waiterTableAssignmentEnabled: v })}
             />
           </SettingRow>
           <SettingRow

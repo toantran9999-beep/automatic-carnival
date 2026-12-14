@@ -18,7 +18,7 @@ export const PERMISSIONS = {
     "branch:*",
     "menu:*", "orders:*", "tables:*",
     "staff:*", "inventory:*",
-    "payments:*", "reports:*", "invoices:*",
+    "payments:*", "reports:*",
     "shifts:*",
     "settings:*",
   ],
@@ -29,7 +29,7 @@ export const PERMISSIONS = {
     "inventory:*",
     "payments:*", "reports:read",
     "shifts:*",
-    "invoices:*", "settings:read", "settings:update",
+    "settings:read", "settings:update",
   ],
   cashier: [
     "menu:read",
@@ -37,7 +37,6 @@ export const PERMISSIONS = {
     "orders:read", "orders:create", "orders:update",
     "payments:*",
     "shifts:*",
-    "invoices:create", "invoices:read",
   ],
   waiter: [
     "tables:read", "tables:update",
@@ -49,7 +48,6 @@ export const PERMISSIONS = {
     // "shifts:manage" (không cho mở/đóng ca — kèm số chốt tiền mặt). Đừng gộp
     // thành "payments:*" hay thêm quyền cho "gọn": đây là giới hạn chủ quán đặt.
     "payments:create", "payments:read",
-    "invoices:create", "invoices:read",
   ],
   kitchen: [
     "orders:read",

@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, X, HandHelping, Receipt, UserPlus, BadgeCheck, TriangleAlert } from "lucide-react";
+import { Bell, X, BadgeCheck, TriangleAlert } from "lucide-react";
 import { useWebSocket } from "@/hooks/use-websocket";
 import { useAuthStore } from "@/stores/auth-store";
-import { useBranchSettings } from "@/hooks/use-settings";
-import { useMyAssignedTables } from "@/hooks/use-tables";
 import { cn, formatCurrency } from "@/lib/utils";
 import type { WsMessage } from "@restai/types";
 import { useTranslation } from "@/stores/lang-store";
@@ -14,7 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 interface Notification {
   id: string;
-  type: "call_waiter" | "request_bill" | "session_pending" | "payment_paid" | "payment_underpaid";
+  type: "payment_paid" | "payment_underpaid";
   message: string;
   tableNumber: number;
   tableId?: string;
@@ -38,45 +36,23 @@ function timeAgo(ts: number, t: (key: string, defaultValue?: string) => string):
 }
 
 const notificationIcon: Record<Notification["type"], typeof Bell> = {
-  call_waiter: HandHelping,
-  request_bill: Receipt,
-  session_pending: UserPlus,
   payment_paid: BadgeCheck,
   payment_underpaid: TriangleAlert,
 };
 
 const notificationColor: Record<Notification["type"], string> = {
-  call_waiter: "text-orange-500",
-  request_bill: "text-blue-500",
-  session_pending: "text-green-500",
   payment_paid: "text-emerald-600",
   payment_underpaid: "text-destructive",
 };
 
 export function NotificationBell() {
-  const { accessToken, selectedBranchId, user } = useAuthStore();
+  const { accessToken, selectedBranchId } = useAuthStore();
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [open, setOpen] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const panelRef = useRef<HTMLDivElement>(null);
-
-  // Waiter assignment filtering
-  const { data: branchSettings } = useBranchSettings();
-  const waiterAssignmentEnabled = (branchSettings as any)?.settings?.waiter_table_assignment_enabled ?? false;
-  const isWaiter = user?.role === "waiter";
-  const shouldFilter = waiterAssignmentEnabled && isWaiter;
-
-  const { data: myAssignedTables } = useMyAssignedTables();
-  const assignedTableIds = useRef<Set<string>>(new Set());
-
-  // Keep assignedTableIds in sync
-  useEffect(() => {
-    if (myAssignedTables && Array.isArray(myAssignedTables)) {
-      assignedTableIds.current = new Set(myAssignedTables.map((t: any) => t.table_id));
-    }
-  }, [myAssignedTables]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -104,7 +80,8 @@ export function NotificationBell() {
        * không ai biết là đã trả tiền — trừ khi đúng lúc đó thu ngân đang mở hộp
        * thoại thanh toán của chính đơn đó.
        *
-       * Cố tình đặt TRƯỚC bộ lọc bàn theo phục vụ: tiền bạc thì ai ở quầy cũng cần biết.
+       * Máy chủ chỉ gửi tin về TIỀN (về đủ / trả thiếu) — gọi phục vụ, xin hoá đơn,
+       * phiên chờ duyệt là luồng khách tự quét QR, đã gỡ ở Đợt 1 (12/2026).
        */
       if (msg.type === "payment:confirmed") {
         const where = payload.tableNumber != null ? `Bàn ${payload.tableNumber}` : "Mang về";
@@ -133,45 +110,8 @@ export function NotificationBell() {
         beepPaid();
         return;
       }
-
-      // If waiter assignment filtering is active, check if this table is assigned to us
-      if (shouldFilter && payload.tableId && !assignedTableIds.current.has(payload.tableId)) {
-        return;
-      }
-
-      if (msg.type === "table:call_waiter") {
-        addNotification({
-          type: "call_waiter",
-          message: t("notifications.callWaiter")
-            .replace("{table}", String(payload.tableNumber))
-            .replace("{name}", payload.customerName || t("notifications.client")),
-          tableNumber: payload.tableNumber,
-          tableId: payload.tableId,
-          timestamp: msg.timestamp,
-        });
-      } else if (msg.type === "table:request_bill") {
-        addNotification({
-          type: "request_bill",
-          message: t("notifications.requestBill")
-            .replace("{table}", String(payload.tableNumber))
-            .replace("{name}", payload.customerName || t("notifications.client")),
-          tableNumber: payload.tableNumber,
-          tableId: payload.tableId,
-          timestamp: msg.timestamp,
-        });
-      } else if (msg.type === "session:pending") {
-        addNotification({
-          type: "session_pending",
-          message: t("notifications.sessionPending")
-            .replace("{table}", String(payload.tableNumber))
-            .replace("{name}", payload.customerName || t("notifications.client")),
-          tableNumber: payload.tableNumber,
-          tableId: payload.tableId,
-          timestamp: msg.timestamp,
-        });
-      }
     },
-    [addNotification, shouldFilter, t, qc],
+    [addNotification, qc],
   );
 
   useWebSocket(

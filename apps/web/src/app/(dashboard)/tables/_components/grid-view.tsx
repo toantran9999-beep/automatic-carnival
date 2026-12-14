@@ -4,11 +4,6 @@ import { cn } from "@/lib/utils";
 import { useNow } from "@/hooks/use-now";
 import { TableCard } from "./table-card";
 
-interface TableServiceRequestIndicator {
-  type: "request_bill" | "call_waiter";
-  customerName: string;
-}
-
 function Skeleton({ className }: { className?: string }) {
   return (
     <div className={cn("animate-pulse rounded-2xl bg-muted/50 p-4 flex flex-col gap-3", className)}>
@@ -33,11 +28,8 @@ interface GridViewProps {
   canManage?: boolean;
   /** false = chỉ xem dữ liệu đang bán hàng (quản lý/admin). Xem `canTouchLiveOps`. */
   canOperate?: boolean;
-  waiterAssignmentEnabled: boolean;
   statusChangePending: boolean;
-  requestByTableId: Record<string, TableServiceRequestIndicator>;
   onHistory: (table: any) => void;
-  onAssign: (table: any) => void;
   onDelete: (table: any) => void;
   onOperations?: (table: any) => void;
   onStatusChange: (tableId: string, status: string) => void;
@@ -54,11 +46,8 @@ export function GridView({
   isLoading,
   canManage,
   canOperate = true,
-  waiterAssignmentEnabled,
   statusChangePending,
-  requestByTableId,
   onHistory,
-  onAssign,
   onDelete,
   onOperations,
   onStatusChange,
@@ -87,11 +76,8 @@ export function GridView({
               now={now}
               canManage={canManage}
               canOperate={canOperate}
-              waiterAssignmentEnabled={waiterAssignmentEnabled}
               statusChangePending={statusChangePending}
-              serviceRequest={requestByTableId[table.id]}
               onHistory={onHistory}
-              onAssign={onAssign}
               onDelete={onDelete}
               onOperations={onOperations}
               onStatusChange={onStatusChange}

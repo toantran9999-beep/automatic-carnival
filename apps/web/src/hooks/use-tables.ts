@@ -230,44 +230,6 @@ export function useSessions(status?: string) {
   });
 }
 
-// --- Pending Sessions ---
-
-export function usePendingSessions() {
-  return useQuery({
-    queryKey: ["tables", "sessions", "pending"],
-    queryFn: () => apiFetch("/api/tables/sessions/pending"),
-    staleTime: 0,
-    refetchOnMount: "always",
-    refetchOnReconnect: true,
-  });
-}
-
-export function useApproveSession() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      apiFetch(`/api/tables/sessions/${id}/approve`, { method: "PATCH" }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["tables"] });
-      qc.invalidateQueries({ queryKey: ["sessions"] });
-      qc.invalidateQueries({ queryKey: ["tables", "sessions", "pending"] });
-    },
-  });
-}
-
-export function useRejectSession() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      apiFetch(`/api/tables/sessions/${id}/reject`, { method: "PATCH" }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["tables"] });
-      qc.invalidateQueries({ queryKey: ["sessions"] });
-      qc.invalidateQueries({ queryKey: ["tables", "sessions", "pending"] });
-    },
-  });
-}
-
 export function useEndSession() {
   const qc = useQueryClient();
   return useMutation({
@@ -357,50 +319,6 @@ export function useTableHistory(tableId: string | null, from?: string, to?: stri
     queryKey: ["tables", tableId, "history", from, to],
     queryFn: () => apiFetch(`/api/tables/${tableId}/history${qs ? `?${qs}` : ""}`),
     enabled: !!tableId,
-  });
-}
-
-// --- Table Assignments ---
-
-export function useTableAssignments(tableId: string | null) {
-  return useQuery({
-    queryKey: ["tables", tableId, "assignments"],
-    queryFn: () => apiFetch(`/api/tables/${tableId}/assignments`),
-    enabled: !!tableId,
-  });
-}
-
-export function useAssignWaiter() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ tableId, userId }: { tableId: string; userId: string }) =>
-      apiFetch(`/api/tables/${tableId}/assignments`, {
-        method: "POST",
-        body: JSON.stringify({ userId }),
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["tables"] });
-    },
-  });
-}
-
-export function useRemoveAssignment() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ tableId, userId }: { tableId: string; userId: string }) =>
-      apiFetch(`/api/tables/${tableId}/assignments/${userId}`, {
-        method: "DELETE",
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["tables"] });
-    },
-  });
-}
-
-export function useMyAssignedTables() {
-  return useQuery({
-    queryKey: ["tables", "my-assignments"],
-    queryFn: () => apiFetch<{ table_id: string; table_number: number }[]>("/api/tables/my-assignments"),
   });
 }
 

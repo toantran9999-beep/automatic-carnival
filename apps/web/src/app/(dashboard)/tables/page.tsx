@@ -3,15 +3,7 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@restai/ui/components/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@restai/ui/components/card";
-import { Badge } from "@restai/ui/components/badge";
 import { Tabs, TabsList, TabsTrigger } from "@restai/ui/components/tabs";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@restai/ui/components/dialog";
 import {
   Select,
   SelectTrigger,
@@ -22,9 +14,6 @@ import {
 import {
   Plus,
   RefreshCw,
-  Check,
-  X,
-  Bell,
   LayoutGrid,
   Map as MapIcon,
 } from "lucide-react";
@@ -40,9 +29,6 @@ import {
   useUpdateTableStatus,
   useDeleteTable,
   useSpaces,
-  usePendingSessions,
-  useApproveSession,
-  useRejectSession,
   useVoidTableSession,
   useTakeawayOrders,
   useVoidTakeaway,
@@ -62,35 +48,10 @@ import { FloorPlannerView } from "./_components/floor-planner-view";
 import { GridView } from "./_components/grid-view";
 import { SpaceInfoCard } from "./_components/space-management";
 import { HistoryDialog } from "./_components/history-dialog";
-import { AssignmentDialog } from "./_components/assignment-dialog";
 import { TableOperationsDialog } from "./_components/table-operations-dialog";
 import { canTouchLiveOps } from "@/lib/roles";
 import { buildTablePayment, type TablePayment } from "@/lib/table-payment";
 import { perfStart } from "@/lib/perf";
-
-interface TableServiceRequest {
-  id: string;
-  type: "request_bill" | "call_waiter";
-  tableId: string;
-  tableNumber: number;
-  tableSessionId: string;
-  customerName: string;
-  timestamp: number;
-}
-
-interface TableServiceRequestIndicator {
-  type: "request_bill" | "call_waiter";
-  customerName: string;
-}
-
-interface PendingSessionRequest {
-  id: string;
-  customer_name: string;
-  customer_phone: string | null;
-  started_at: string;
-  table_id: string;
-  table_number: number;
-}
 
 /** Id giả cho tab "Mang về" — không phải khu vực thật trong DB. */
 const TAKEAWAY_TAB = "__takeaway__";
@@ -103,11 +64,7 @@ export default function TablesPage() {
   const [withBillOnly, setWithBillOnly] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: "table" | "space"; id: string; name: string } | null>(null);
   const [historyDialog, setHistoryDialog] = useState<any>(null);
-  const [assignDialog, setAssignDialog] = useState<any>(null);
   const [operationsDialog, setOperationsDialog] = useState<any>(null);
-  const [pendingSessions, setPendingSessions] = useState<PendingSessionRequest[]>([]);
-  const [serviceRequests, setServiceRequests] = useState<TableServiceRequest[]>([]);
-  const [requestsDialogOpen, setRequestsDialogOpen] = useState(false);
   const { accessToken, selectedBranchId, user } = useAuthStore();
   // Chỉ admin/quản lý mới quản lý cấu trúc bàn (thêm/sửa/xóa bàn & khu vực). Thu ngân/phục vụ chỉ vận hành.
   const canManageTables = !!user && ["super_admin", "org_admin", "branch_manager"].includes(user.role);
@@ -117,8 +74,6 @@ export default function TablesPage() {
 
   const [voidConfirm, setVoidConfirm] = useState<any>(null);
   const voidSession = useVoidTableSession();
-  // Mô hình gắn-bàn do nhân viên thao tác → ẩn luồng khách tự quét QR (duyệt phiên + gọi phục vụ).
-  const showCustomerQrFlow = false;
 
   // Mang về (thẻ động)
   const qc = useQueryClient();
@@ -197,9 +152,6 @@ export default function TablesPage() {
   const { data: tablesData, isLoading: tablesLoading, error, refetch } = useTables();
   const updateTableStatus = useUpdateTableStatus();
   const deleteTable = useDeleteTable();
-  const { data: pendingData, refetch: refetchPendingSessions } = usePendingSessions();
-  const approveSession = useApproveSession();
-  const rejectSession = useRejectSession();
   const { data: branchSettingsData } = useBranchSettings();
 
   /**
@@ -249,18 +201,9 @@ export default function TablesPage() {
     prefetchPosMenu();
   }, [router, prefetchPosMenu]);
 
-  const waiterAssignmentEnabled = (branchSettingsData as any)?.settings?.waiter_table_assignment_enabled ?? false;
   const spaces: any[] = spacesData ?? [];
   const allTables: any[] = tablesData?.tables ?? [];
   const isLoading = spacesLoading || tablesLoading;
-  const currentTableIds = useMemo(
-    () => new Set(allTables.map((table: any) => String(table.id))),
-    [allTables]
-  );
-
-  useEffect(() => {
-    setPendingSessions((pendingData ?? []) as PendingSessionRequest[]);
-  }, [pendingData]);
 
   const isTakeawayTab = activeTab === TAKEAWAY_TAB;
   // Đồng hồ cho thẻ mang về — chỉ chạy khi đang đứng ở tab đó, kẻo cứ 30 giây lại
@@ -336,85 +279,8 @@ export default function TablesPage() {
     box.scrollLeft = el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2;
   }, [activeZone?.id]);
 
-  const requestByTableId = useMemo<Record<string, TableServiceRequestIndicator>>(() => {
-    const latestByTable = new Map<string, TableServiceRequest>();
-    for (const request of serviceRequests) {
-      const current = latestByTable.get(request.tableId);
-      if (!current || request.timestamp > current.timestamp) {
-        latestByTable.set(request.tableId, request);
-      }
-    }
-
-    const result: Record<string, TableServiceRequestIndicator> = {};
-    for (const [tableId, request] of latestByTable.entries()) {
-      result[tableId] = {
-        type: request.type,
-        customerName: request.customerName,
-      };
-    }
-
-    return result;
-  }, [serviceRequests]);
-
-  const requestSummary = useMemo(() => {
-    const requestBillCount = serviceRequests.filter(
-      (request) => request.type === "request_bill"
-    ).length;
-    const callWaiterCount = serviceRequests.filter(
-      (request) => request.type === "call_waiter"
-    ).length;
-    return {
-      total: serviceRequests.length,
-      requestBillCount,
-      callWaiterCount,
-    };
-  }, [serviceRequests]);
-
+  // Bàn đổi trạng thái / mở / đóng phiên ở máy khác → tải lại sơ đồ bàn.
   const handleWsMessage = useCallback((msg: WsMessage) => {
-    if (msg.type === "auth:success") {
-      void refetchPendingSessions();
-      return;
-    }
-
-    if (msg.type === "session:pending") {
-      const payload = msg.payload as {
-        sessionId: string;
-        tableId: string;
-        tableNumber: number;
-        customerName?: string;
-      };
-
-      if (!currentTableIds.has(String(payload.tableId))) {
-        return;
-      }
-
-      setPendingSessions((prev) => {
-        if (prev.some((session) => session.id === payload.sessionId)) {
-          return prev;
-        }
-        return [
-          {
-            id: payload.sessionId,
-            customer_name: payload.customerName || t("pos.customerPOS"),
-            customer_phone: null,
-            started_at: new Date(msg.timestamp).toISOString(),
-            table_id: payload.tableId,
-            table_number: payload.tableNumber,
-          },
-          ...prev,
-        ];
-      });
-      return;
-    }
-
-    if (msg.type === "session:approved" || msg.type === "session:rejected") {
-      const payload = msg.payload as { sessionId: string };
-      setPendingSessions((prev) =>
-        prev.filter((session) => session.id !== payload.sessionId)
-      );
-      return;
-    }
-
     if (
       msg.type === "table:status" ||
       msg.type === "session:started" ||
@@ -422,62 +288,14 @@ export default function TablesPage() {
       msg.type === "table:layout_changed"
     ) {
       void refetch();
-      return;
     }
-
-    if (msg.type !== "table:request_bill" && msg.type !== "table:call_waiter") {
-      return;
-    }
-
-    const payload = msg.payload as {
-      tableId: string;
-      tableNumber: number;
-      tableSessionId: string;
-      customerName?: string;
-    };
-
-    const requestType: TableServiceRequest["type"] =
-      msg.type === "table:request_bill" ? "request_bill" : "call_waiter";
-    const requestId = `${payload.tableSessionId}:${requestType}`;
-
-    setServiceRequests((prev) => {
-      if (prev.some((request) => request.id === requestId)) {
-        return prev;
-      }
-      return [
-        {
-          id: requestId,
-          type: requestType,
-          tableId: payload.tableId,
-          tableNumber: payload.tableNumber,
-          tableSessionId: payload.tableSessionId,
-          customerName: payload.customerName || t("pos.customerPOS"),
-          timestamp: msg.timestamp,
-        },
-        ...prev,
-      ].slice(0, 25);
-    });
-
-    toast.info(
-      requestType === "request_bill"
-        ? `${t("tables.title")} ${payload.tableNumber}: ${payload.customerName || t("pos.customerPOS")} ${t("customer.requestBill").toLowerCase()}`
-        : `${t("tables.title")} ${payload.tableNumber}: ${payload.customerName || t("pos.customerPOS")} ${t("customer.callingStaff").toLowerCase()}`
-    );
-  }, [currentTableIds, refetchPendingSessions, t]);
+  }, [refetch]);
 
   useWebSocket(
     selectedBranchId ? [`branch:${selectedBranchId}`] : [],
     handleWsMessage,
     accessToken || undefined
   );
-
-  const dismissServiceRequest = (id: string) => {
-    setServiceRequests((prev) => prev.filter((request) => request.id !== id));
-  };
-
-  const clearServiceRequests = () => {
-    setServiceRequests([]);
-  };
 
   const handleStatusChange = (tableId: string, newStatus: string) => {
     updateTableStatus.mutate({ id: tableId, status: newStatus });
@@ -630,74 +448,6 @@ export default function TablesPage() {
             ? "Chế độ chỉ xem — thao tác bán hàng (mở bàn, thanh toán, hủy, gộp/tách) phải dùng tài khoản chi nhánh đăng nhập tại quầy."
             : "View only — sales actions must be done from the branch account at the counter."}
         </p>
-      )}
-
-      {/* Pending Session Requests */}
-      {showCustomerQrFlow && pendingSessions.length > 0 && (
-        <Card className="border-2 border-amber-300 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-950/20">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Bell className="h-4 w-4 text-amber-600" />
-              {t("tables.pendingRequests")} ({pendingSessions.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {pendingSessions.map((session: any) => (
-                <div
-                  key={session.id}
-                  className="flex items-center justify-between p-3 rounded-lg bg-background border"
-                >
-                  <div>
-                    <p className="font-medium">{session.customer_name}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {t("tables.title")} {session.table_number}
-                      {session.customer_phone && ` · ${session.customer_phone}`}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="text-destructive hover:text-destructive"
-                      disabled={rejectSession.isPending}
-                      onClick={() => rejectSession.mutate(session.id)}
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      size="sm"
-                      disabled={approveSession.isPending}
-                      onClick={() => approveSession.mutate(session.id)}
-                    >
-                      <Check className="h-4 w-4 mr-1" />
-                      {t("common.confirm")}
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Table service requests summary */}
-      {showCustomerQrFlow && serviceRequests.length > 0 && (
-        <Card className="border-2 border-blue-300 dark:border-blue-700 bg-blue-50/50 dark:bg-blue-950/20">
-          <CardContent className="p-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Bell className="h-4 w-4 text-blue-600" />
-              <p className="text-sm font-medium">
-                {t("tables.activeRequests")}: {requestSummary.total}
-              </p>
-              <Badge variant="outline">{t("customer.requestBill")}: {requestSummary.requestBillCount}</Badge>
-              <Badge variant="outline">{t("nav.role_waiter")}: {requestSummary.callWaiterCount}</Badge>
-            </div>
-            <Button size="sm" onClick={() => setRequestsDialogOpen(true)}>
-              {t("tables.tableRequests")}
-            </Button>
-          </CardContent>
-        </Card>
       )}
 
       {/* Hàng điều khiển: Mang về · Tất cả Bàn · Khu A 4/8 · Khu B 2/6 · …
@@ -860,7 +610,6 @@ export default function TablesPage() {
           <div className="mt-4">
             <FloorPlannerView
               tables={filteredTables}
-              requestByTableId={requestByTableId}
             />
           </div>
         ) : (
@@ -869,11 +618,8 @@ export default function TablesPage() {
             isLoading={isLoading}
             canManage={canManageTables}
             canOperate={canOperate}
-            waiterAssignmentEnabled={waiterAssignmentEnabled}
             statusChangePending={updateTableStatus.isPending}
-            requestByTableId={requestByTableId}
             onHistory={setHistoryDialog}
-            onAssign={setAssignDialog}
             onOperations={setOperationsDialog}
             onDelete={(table) =>
               setDeleteConfirm({ type: "table", id: table.id, name: `${t("tables.title")} ${table.number}` })
@@ -888,58 +634,6 @@ export default function TablesPage() {
         )}
       </Tabs>
 
-      {/* Dialogs */}
-      <Dialog open={requestsDialogOpen} onOpenChange={setRequestsDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {t("tables.tableRequests")} ({serviceRequests.length})
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
-            {serviceRequests.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-6">
-                {t("tables.noActiveRequests")}
-              </p>
-            ) : (
-              serviceRequests.map((request) => (
-                <div
-                  key={request.id}
-                  className="flex items-center justify-between p-3 rounded-lg bg-background border"
-                >
-                  <div>
-                    <p className="font-medium">{t("tables.title")} {request.tableNumber}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {request.customerName} ·{" "}
-                      {request.type === "request_bill"
-                        ? t("customer.requestBill")
-                        : t("customer.callingStaff")}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline">
-                      {new Date(request.timestamp).toLocaleTimeString(lang === "vi" ? "vi-VN" : "en-US", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </Badge>
-                    <Button size="sm" onClick={() => dismissServiceRequest(request.id)}>
-                      {t("tables.dismiss")}
-                    </Button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-          {serviceRequests.length > 0 && (
-            <div className="flex justify-end">
-              <Button variant="outline" size="sm" onClick={clearServiceRequests}>
-                {t("tables.clearAll")}
-              </Button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
       <ConfirmDialog
         open={!!deleteConfirm}
         onOpenChange={(open) => !open && setDeleteConfirm(null)}
@@ -1007,7 +701,6 @@ export default function TablesPage() {
         />
       )}
       <HistoryDialog table={historyDialog} onClose={() => setHistoryDialog(null)} />
-      <AssignmentDialog table={assignDialog} onClose={() => setAssignDialog(null)} />
       <TableOperationsDialog
         table={operationsDialog}
         tables={allTables}

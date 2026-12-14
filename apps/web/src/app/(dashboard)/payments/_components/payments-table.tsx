@@ -8,7 +8,6 @@ import {
   CreditCard,
   Smartphone,
   Banknote,
-  FileText,
   Printer,
 } from "lucide-react";
 import { formatCurrency, formatDate, cn } from "@/lib/utils";
@@ -37,7 +36,6 @@ interface PaymentsTableProps {
   onSearchChange: (value: string) => void;
   methodFilter: string;
   onMethodFilterChange: (method: string) => void;
-  onInvoice: (payment: any) => void;
   onReceipt: (payment: any) => void;
 }
 
@@ -48,7 +46,6 @@ export function PaymentsTable({
   onSearchChange,
   methodFilter,
   onMethodFilterChange,
-  onInvoice,
   onReceipt,
 }: PaymentsTableProps) {
   const { t, lang } = useTranslation();
@@ -161,19 +158,11 @@ export function PaymentsTable({
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => onInvoice(payment)}
-                          >
-                            <FileText className="h-3 w-3 mr-1" />
-                            {lang === "vi" ? "Hóa đơn" : "Invoice"}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 w-8 p-0"
                             onClick={() => onReceipt(payment)}
                             title={lang === "vi" ? "In Hóa đơn" : "Print Receipt"}
                           >
-                            <Printer className="h-4 w-4" />
+                            <Printer className="h-4 w-4 mr-1" />
+                            {lang === "vi" ? "In" : "Print"}
                           </Button>
                         </div>
                       </td>

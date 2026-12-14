@@ -96,22 +96,3 @@ export function useUnpaidOrders() {
     queryFn: () => apiFetch("/api/payments/unpaid-orders"),
   });
 }
-
-export function useInvoices() {
-  return useQuery({
-    queryKey: ["invoices"],
-    queryFn: () => apiFetch("/api/invoices"),
-  });
-}
-
-export function useCreateInvoice() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (data: any) =>
-      apiFetch("/api/invoices", {
-        method: "POST",
-        body: JSON.stringify(data),
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["invoices"] }),
-  });
-}

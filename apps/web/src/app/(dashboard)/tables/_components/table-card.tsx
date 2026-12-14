@@ -10,9 +10,7 @@ import {
 import {
   Trash2,
   History,
-  UserPlus,
   Circle,
-  BellRing,
   ArrowRightLeft,
   Clock,
   Printer,
@@ -22,11 +20,6 @@ import {
 import { ActionsMenu, type ActionItem } from "@/components/actions-menu";
 import { cn, formatCurrency, formatElapsed } from "@/lib/utils";
 import { useTranslation } from "@/stores/lang-store";
-
-interface TableServiceRequestIndicator {
-  type: "request_bill" | "call_waiter";
-  customerName: string;
-}
 
 interface TableCardProps {
   table: any;
@@ -39,12 +32,8 @@ interface TableCardProps {
    * ⚠️ Ngược dấu với `canManage` (quản lý MỚI được xoá bàn) — đừng trộn hai cái.
    */
   canOperate?: boolean;
-  /** Ẩn nút QR bàn (quán không dùng luồng khách tự quét) */
-  waiterAssignmentEnabled: boolean;
   statusChangePending: boolean;
-  serviceRequest?: TableServiceRequestIndicator;
   onHistory: (table: any) => void;
-  onAssign: (table: any) => void;
   onDelete: (table: any) => void;
   onOperations?: (table: any) => void;
   onStatusChange: (tableId: string, status: string) => void;
@@ -113,11 +102,8 @@ export function TableCard({
   now,
   canManage,
   canOperate = true,
-  waiterAssignmentEnabled,
   statusChangePending,
-  serviceRequest,
   onHistory,
-  onAssign,
   onDelete,
   onOperations,
   onStatusChange,
@@ -129,17 +115,6 @@ export function TableCard({
 }: TableCardProps) {
   const { t, lang } = useTranslation();
   const meta = STATUS_METADATA[table.status] || STATUS_METADATA.available;
-  const hasServiceRequest = !!serviceRequest;
-
-  const requestAccent =
-    serviceRequest?.type === "request_bill"
-      ? "ring-2 ring-blue-500/70"
-      : "ring-2 ring-orange-500/70";
-
-  const requestLabel =
-    serviceRequest?.type === "request_bill"
-      ? t("customer.requestBill")
-      : t("customer.callingStaff");
 
   const statusLabel = t(`tables.${table.status === "available" ? "free" : table.status}`);
 
@@ -160,9 +135,6 @@ export function TableCard({
   // Chỉ giữ đúng những mục thao tác được — thứ tự theo tần suất dùng trong ca.
   const actions: ActionItem[] = [
     { key: "history", label: t("tables.history"), icon: History, onSelect: () => onHistory(table) },
-    ...(waiterAssignmentEnabled
-      ? [{ key: "assign", label: t("tables.assign"), icon: UserPlus, onSelect: () => onAssign(table) }]
-      : []),
     ...(table.activeSession && onOperations && canOperate
       ? [{
           key: "ops",
@@ -197,8 +169,7 @@ export function TableCard({
         // nhảy lên một nhịp. Điện thoại thấp hơn vì dòng chi tiết món bị ẩn (hidden sm:block).
         "rounded-2xl p-3 sm:p-4 min-h-[15rem] sm:min-h-[18rem] flex flex-col gap-2.5 sm:gap-3 transition-shadow duration-200 hover:shadow-lg select-none",
         canOperate ? "cursor-pointer" : "cursor-default",
-        meta.bg,
-        hasServiceRequest && requestAccent
+        meta.bg
       )}
     >
       {/* Header: number + status */}
@@ -225,19 +196,6 @@ export function TableCard({
             <span className={cn("inline-flex items-center gap-1 text-xs font-bold tabular-nums", meta.text)}>
               <Clock className="h-3.5 w-3.5" />
               {formatElapsed(table.activeSession.startedAt, now ?? Date.now())}
-            </span>
-          )}
-          {serviceRequest && (
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                serviceRequest.type === "request_bill"
-                  ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
-                  : "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300"
-              )}
-            >
-              <BellRing className="h-3 w-3" />
-              {requestLabel}
             </span>
           )}
         </div>

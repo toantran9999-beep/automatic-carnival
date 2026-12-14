@@ -86,7 +86,6 @@ settings.patch("/branch", requirePermission("settings:update"), zValidator("json
 
   if (
     body.inventoryEnabled !== undefined ||
-    body.waiterTableAssignmentEnabled !== undefined ||
     body.printMode !== undefined ||
     body.printDriver !== undefined ||
     body.hidePosNav !== undefined ||
@@ -108,7 +107,6 @@ settings.patch("/branch", requirePermission("settings:update"), zValidator("json
       {};
     const merged = { ...currentSettings };
     if (body.inventoryEnabled !== undefined) merged.inventory_enabled = body.inventoryEnabled;
-    if (body.waiterTableAssignmentEnabled !== undefined) merged.waiter_table_assignment_enabled = body.waiterTableAssignmentEnabled;
     if (body.printMode !== undefined) merged.print_mode = body.printMode;
     if (body.printDriver !== undefined) merged.print_driver = body.printDriver;
     if (body.hidePosNav !== undefined) merged.hide_pos_nav = body.hidePosNav;

@@ -17,7 +17,7 @@
 |---|---|
 | `index.ts` | `Bun.serve` :3001, nâng cấp WS tại `/ws`, graceful shutdown. |
 | `app.ts` | Mount tất cả route Hono + CORS (`CORS_ORIGINS`) + rate-limit. |
-| `routes/` | `auth, orgs, branches, menu, tables, spaces, orders, payments, invoices, inventory, staff, reports, settings, uploads, ai-images, shifts, tts…` (kitchen/loyalty/coupons/customer đã gỡ 28/10/2026). |
+| `routes/` | `auth, orgs, branches, menu, tables, spaces, orders, payments, inventory, staff, reports, settings, uploads, ai-images, shifts, tts…` (kitchen/loyalty/coupons/customer đã gỡ 28/10/2026; `invoices`, duyệt phiên khách, gán phục vụ cho bàn gỡ 14/12/2026, bảng DB `invoices`/`table_assignments` vẫn còn, rỗng). |
 | `services/` | `order.service` (tạo đơn + trừ kho + snapshot unit + hủy đơn), `session.service` (phiên bàn: create/approve/end), `inventory.service`. |
 | `middleware/` | `auth` (JWT), `tenant` (đọc `x-branch-id` → tenant), `rbac` (`requirePermission`), `error-handler`, `rate-limit`. |
 | `lib/` | `r2` (`storeUpload`/`deleteUpload` — R2 nếu cấu hình, ngược lại lưu cục bộ volume), `i18n` (`t(c,key)`), `logger`, `redis`, `id`, `timezone`. |
@@ -56,7 +56,7 @@
 ## 5. Mô hình dữ liệu — điểm cần nhớ
 
 - Đa tenant: `organizations → branches`; mọi bảng nghiệp vụ có `branch_id` + `organization_id`. `user_branches` (n-n) gán nhân viên ↔ chi nhánh.
-- `branches.settings` (jsonb) chứa flag: `print_mode` (combined/per_item), `print_driver` (browser_print/rawbt_intent/android_bridge), `inventory_enabled`, `waiter_table_assignment_enabled`.
+- `branches.settings` (jsonb) chứa flag: `print_mode` (combined/per_item), `print_driver` (browser_print/rawbt_intent/android_bridge), `inventory_enabled`. (`waiter_table_assignment_enabled` cũ có thể còn trong jsonb của chi nhánh, không ai đọc nữa.)
 - `menu_items.unit` (ĐVT), `order_items.unit` (snapshot). `modifiers.price` cho phép **âm** (giảm giá). `modifiers.sort_order` + `modifier_groups.sort_order` (thứ tự nhóm/tùy chọn). `menu_item_modifier_groups` = bảng nối (item ↔ nhóm).
 - `table_session_events` = nhật ký gộp/tách/chuyển/void bàn (action: transfer/merge/split/void).
 - Tiền lưu **cents** (×100). VAT inclusive 10% (`branches.tax_rate=1000`).

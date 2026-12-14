@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@restai/ui/components/card";
 import { Button } from "@restai/ui/components/button";
@@ -26,8 +26,8 @@ import { QRCodeSVG } from "qrcode.react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
-import { useSessions, useApproveSession, useRejectSession, useEndSession, useMyAssignedTables } from "@/hooks/use-tables";
-import { useBranchSettings, useBranches } from "@/hooks/use-settings";
+import { useSessions, useEndSession } from "@/hooks/use-tables";
+import { useBranches } from "@/hooks/use-settings";
 import { useAuthStore } from "@/stores/auth-store";
 import { useStationStore } from "@/stores/station-store";
 import { useTranslation } from "@/stores/lang-store";
@@ -259,33 +259,21 @@ const statusConfig: Record<string, { key: string; color: string; icon: any }> = 
   rejected: { key: "connections.rejected", color: "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/20", icon: UserX },
 };
 
-/** Duyệt phiên khách quét QR bàn (luồng cũ — quán hiện không dùng nhưng giữ lại) */
+/**
+ * Phiên khách QR: chỉ còn XEM và KẾT THÚC phiên.
+ * Duyệt / từ chối phiên chờ và lọc theo bàn được gán đã gỡ ở Đợt 1 (12/2026):
+ * không còn chỗ nào tạo phiên "chờ duyệt", và quán không phân công bàn.
+ */
 function CustomerSessionsSection() {
   const { t, lang } = useTranslation();
-  const [tab, setTab] = useState("pending");
+  const [tab, setTab] = useState("active");
   const [mutatingId, setMutatingId] = useState<string | null>(null);
   const { data: sessions, isLoading, refetch } = useSessions(tab === "all" ? undefined : tab);
-  const approveSession = useApproveSession();
-  const rejectSession = useRejectSession();
   const endSession = useEndSession();
 
-  // Waiter assignment filtering
-  const user = useAuthStore((s) => s.user);
-  const { data: branchSettingsData } = useBranchSettings();
-  const { data: myAssignedTables } = useMyAssignedTables();
-  const waiterAssignmentEnabled = (branchSettingsData as any)?.settings?.waiter_table_assignment_enabled ?? false;
-  const isAdminOrManager = user?.role === "super_admin" || user?.role === "org_admin" || user?.role === "branch_manager";
-
-  const sessionList: any[] = useMemo(() => {
-    const all: any[] = sessions ?? [];
-    if (!waiterAssignmentEnabled || isAdminOrManager) return all;
-    const assignedTableIds = new Set((myAssignedTables ?? []).map((a: any) => a.table_id));
-    if (assignedTableIds.size === 0) return all;
-    return all.filter((s: any) => assignedTableIds.has(s.table_id));
-  }, [sessions, waiterAssignmentEnabled, isAdminOrManager, myAssignedTables]);
+  const sessionList: any[] = sessions ?? [];
 
   const getEmptyMessage = () => {
-    if (tab === "pending") return t("connections.noPendingSessions");
     if (tab === "active") return t("connections.noActiveSessions");
     return t("connections.noSessions");
   };
@@ -300,7 +288,6 @@ function CustomerSessionsSection() {
       </div>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="pending">{t("connections.pending")}</TabsTrigger>
           <TabsTrigger value="active">{t("connections.active")}</TabsTrigger>
           <TabsTrigger value="completed">{t("connections.history")}</TabsTrigger>
           <TabsTrigger value="all">{t("connections.all")}</TabsTrigger>
@@ -346,23 +333,6 @@ function CustomerSessionsSection() {
                           <span className={cn("text-xs px-2.5 py-1 rounded-full font-medium border", config.color)}>
                             {t(config.key)}
                           </span>
-                          {session.status === "pending" && (
-                            <div className="flex gap-1 ml-2">
-                              <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" disabled={mutatingId === session.id} onClick={() => {
-                                setMutatingId(session.id);
-                                rejectSession.mutate(session.id, { onSettled: () => setMutatingId(null) });
-                              }}>
-                                {mutatingId === session.id && rejectSession.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
-                              </Button>
-                              <Button size="sm" disabled={mutatingId === session.id} onClick={() => {
-                                setMutatingId(session.id);
-                                approveSession.mutate(session.id, { onSettled: () => setMutatingId(null) });
-                              }}>
-                                {mutatingId === session.id && approveSession.isPending ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Check className="h-4 w-4 mr-1" />}
-                                {t("connections.approve")}
-                              </Button>
-                            </div>
-                          )}
                           {session.status === "active" && (
                             <Button size="sm" variant="outline" className="ml-2" disabled={mutatingId === session.id} onClick={() => {
                               setMutatingId(session.id);

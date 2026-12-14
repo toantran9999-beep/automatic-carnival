@@ -9,7 +9,6 @@ import { PaymentSummary } from "./_components/payment-summary";
 import { PaymentsTable } from "./_components/payments-table";
 import { PaymentDialog } from "./_components/payment-dialog";
 import { ReceiptDialog } from "./_components/receipt-dialog";
-import { InvoiceDialog } from "./_components/invoice-dialog";
 import { useTranslation } from "@/stores/lang-store";
 
 export default function PaymentsPage() {
@@ -17,8 +16,6 @@ export default function PaymentsPage() {
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState("all");
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
-  const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false);
-  const [selectedPayment, setSelectedPayment] = useState<any>(null);
   const [receiptDialogOpen, setReceiptDialogOpen] = useState(false);
   const [receiptPayment, setReceiptPayment] = useState<any>(null);
 
@@ -26,11 +23,6 @@ export default function PaymentsPage() {
   const { data: summary } = usePaymentSummary();
 
   const payments: any[] = data ?? [];
-
-  const openInvoiceForPayment = (payment: any) => {
-    setSelectedPayment(payment);
-    setInvoiceDialogOpen(true);
-  };
 
   const openReceiptDialog = (payment: any) => {
     setReceiptPayment(payment);
@@ -76,7 +68,6 @@ export default function PaymentsPage() {
         onSearchChange={setSearch}
         methodFilter={methodFilter}
         onMethodFilterChange={setMethodFilter}
-        onInvoice={openInvoiceForPayment}
         onReceipt={openReceiptDialog}
       />
 
@@ -89,12 +80,6 @@ export default function PaymentsPage() {
         open={receiptDialogOpen}
         onOpenChange={setReceiptDialogOpen}
         payment={receiptPayment}
-      />
-
-      <InvoiceDialog
-        open={invoiceDialogOpen}
-        onOpenChange={setInvoiceDialogOpen}
-        payment={selectedPayment}
       />
     </div>
   );

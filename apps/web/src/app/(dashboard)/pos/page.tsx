@@ -498,11 +498,15 @@ export default function PosPage() {
     needsTable: orderType === "dine_in" && !tableId,
   };
 
-  // Nhân viên có thanh menu cố định dưới ở MỌI cỡ màn hình → luôn trừ 7.5rem (header + bottom nav)
+  // Chiều cao = màn hình − thanh trên (60px + viền 1px, components/shell/topbar.tsx)
+  // − đệm trên của <main> (16px điện thoại / 12px từ md) − thanh menu đáy 64px.
+  // ⚠️ Đổi chiều cao thanh trên/đáy là phải sửa số ở đây, kẻo hàng nút cuối giỏ
+  // (Thu tiền ngay / Tạm tính) chui xuống dưới thanh menu.
+  // Nhân viên có thanh menu đáy ở MỌI cỡ màn hình; quản lý chỉ dưới 768px.
   const staffNav = !!user && ["cashier", "waiter", "kitchen"].includes(user.role);
   const posHeightClass = staffNav
-    ? "h-[calc(100dvh-7.5rem)]"
-    : "h-[calc(100dvh-7.5rem)] md:h-[calc(100dvh-5rem)]";
+    ? "h-[calc(100dvh-8.875rem)] md:h-[calc(100dvh-8.625rem)]"
+    : "h-[calc(100dvh-8.875rem)] md:h-[calc(100dvh-5.75rem)]";
 
   // Cổng: quản lý/admin không bán hàng — khoá HẲN màn này thay vì mở ra rồi vô hiệu
   // từng nút. Màn bán hàng có quá nhiều đường dẫn tới thao tác (chọn món, giỏ hàng,

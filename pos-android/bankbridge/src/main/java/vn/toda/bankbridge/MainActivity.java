@@ -128,27 +128,28 @@ public class MainActivity extends Activity {
             }
         }));
 
-        root.addView(button("Gửi thử", v -> new Thread(() -> {
+        root.addView(button("Gửi thử", v -> {
             try {
                 // Cố ý KHÔNG kèm mã TODA-… : chỉ để thử đường truyền và khóa,
                 // tuyệt đối không được chốt nhầm đơn nào của khách.
+                long now = System.currentTimeMillis();
                 JSONObject probe = new JSONObject();
                 probe.put("packageName", "vn.toda.bankbridge");
-                probe.put("postedAt", System.currentTimeMillis());
+                probe.put("postedAt", now);
                 probe.put("title", "TODA Bank Bridge");
-                probe.put("text", "Gui thu tu app cau noi - khong phai giao dich that");
+                // Kèm mốc giờ: hàng đợi chống trùng theo nội dung, chữ y hệt thì
+                // lần bấm thứ hai bị coi là gửi lặp và nằm im.
+                probe.put("text", "Gui thu tu app cau noi - khong phai giao dich that - " + now);
+                Bridge.putDeviceState(this, probe);
                 Bridge.enqueue(this, probe);
-                Bridge.flush(getApplicationContext());
             } catch (Exception e) {
                 Bridge.log(this, "Gửi thử lỗi: " + e.getMessage());
             }
-            runOnUiThread(this::refresh);
-        }).start()));
+            Bridge.flushAsync(this, drained -> runOnUiThread(this::refresh));
+        }));
 
-        root.addView(button("Đẩy lại hàng đợi", v -> new Thread(() -> {
-            Bridge.flush(getApplicationContext());
-            runOnUiThread(this::refresh);
-        }).start()));
+        root.addView(button("Đẩy lại hàng đợi", v ->
+                Bridge.flushAsync(this, drained -> runOnUiThread(this::refresh))));
 
         root.addView(button("Xoá nhật ký", v -> {
             Bridge.clearLog(this);
@@ -203,10 +204,7 @@ public class MainActivity extends Activity {
         // Mở app cũng là một dịp đẩy hàng đợi: bộ hẹn giờ của Android trên máy
         // Xiaomi có thể không bao giờ chạy, nên đừng chỉ trông vào nó.
         if (Bridge.queueSize(this) > 0) {
-            new Thread(() -> {
-                Bridge.flush(getApplicationContext());
-                runOnUiThread(this::refresh);
-            }).start();
+            Bridge.flushAsync(this, drained -> runOnUiThread(this::refresh));
         }
     }
 

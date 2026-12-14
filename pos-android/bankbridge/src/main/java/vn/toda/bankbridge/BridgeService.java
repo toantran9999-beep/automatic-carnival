@@ -59,13 +59,14 @@ public class BridgeService extends Service {
                     } catch (Exception ignored) {
                     }
                 }
-
-                // Còn hàng đợi thì đẩy trước — tiền của khách quan trọng hơn nhịp thở.
-                if (Bridge.queueSize(app) > 0) Bridge.flush(app);
-
-                Bridge.sendHeartbeat(app);
-                handler.post(() -> updateNotification());
             }).start();
+
+            // Còn hàng đợi thì đẩy trước — tiền của khách quan trọng hơn nhịp thở.
+            // Nhịp thở đi SAU, cùng luồng đẩy, để queueSize khai về là số thật.
+            Bridge.flushAsync(getApplicationContext(), drained -> {
+                Bridge.sendHeartbeat(getApplicationContext());
+                handler.post(() -> updateNotification());
+            });
 
             handler.postDelayed(this, BEAT_MS);
         }

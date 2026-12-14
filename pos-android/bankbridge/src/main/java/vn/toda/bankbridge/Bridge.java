@@ -4,7 +4,14 @@ import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.PowerManager;
 import android.util.Base64;
 
 import org.json.JSONArray;
@@ -14,6 +21,9 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Cấu hình + hàng đợi + gửi lên máy chủ.
@@ -34,6 +44,9 @@ public final class Bridge {
     private static final String K_SEEN = "seenPkgs";
     private static final String K_KEYWORDS = "keywords";
     private static final String K_DROPPED = "droppedCount";
+    private static final String K_SENT = "recentSentIds";
+    /** Nhớ chừng này mã thông báo vừa gửi để không gửi lại khi Android bắn lặp. */
+    private static final int MAX_SENT_IDS = 50;
 
     /**
      * MẶC ĐỊNH ĐỂ TRỐNG = nhận mọi thông báo của app đang theo dõi.
@@ -57,6 +70,22 @@ public final class Bridge {
     private static final int MAX_LOG = 20;
 
     private static final Object LOCK = new Object();
+
+    /**
+     * MỘT luồng duy nhất được đẩy hàng đợi.
+     *
+     * ⚠️ Rà 15/12/2026: bản 1.1 mở `new Thread(flush)` cho MỖI thông báo, mà
+     * Android hay bắn `onNotificationPosted` hai lần cho cùng một thông báo → hai
+     * luồng cùng đọc mục đầu, cùng gửi (171 lượt gửi đôi trong 30 ngày), rồi mỗi
+     * luồng `remove(0)` một lần → khi hai lượt chuyển khoản về sát nhau, luồng thứ
+     * hai xoá luôn mục CHƯA GỬI đứng sau. Xếp hàng một luồng thì hết cả hai.
+     */
+    private static final ExecutorService FLUSHER = Executors.newSingleThreadExecutor();
+
+    /** Báo kết quả sau khi đẩy xong (chạy trên luồng đẩy, KHÔNG phải luồng giao diện). */
+    public interface Done {
+        void run(boolean drained);
+    }
 
     private Bridge() {
     }
@@ -146,15 +175,75 @@ public final class Bridge {
 
     // ---------------------------------------------------------------- hàng đợi
 
-    public static void enqueue(Context ctx, JSONObject item) {
+    /**
+     * Mã nhận diện một thông báo theo NỘI DUNG (không tính giờ đăng), giống cách
+     * máy chủ chống trùng: Android đăng lại/cập nhật cùng một thông báo thì mã
+     * y hệt.
+     */
+    static String contentId(JSONObject item) {
+        String raw = item.optString("packageName") + "|" + item.optString("title") + "|"
+                + item.optString("text") + "|" + item.optString("bigText") + "|"
+                + item.optString("textLines");
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(raw.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 12; i++) sb.append(String.format("%02x", h[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(raw.hashCode());
+        }
+    }
+
+    /**
+     * @return false nếu thông báo này đã nằm trong hàng đợi hoặc vừa gửi xong —
+     * Android bắn lặp, gửi lại chỉ tổ thêm một lượt "already_paid" trên máy chủ.
+     */
+    public static boolean enqueue(Context ctx, JSONObject item) {
         synchronized (LOCK) {
+            String id = contentId(item);
+            try {
+                item.put("id", id);
+            } catch (Exception ignored) {
+            }
             JSONArray queue = readArray(ctx, K_QUEUE);
+            for (int i = 0; i < queue.length(); i++) {
+                JSONObject q = queue.optJSONObject(i);
+                if (q != null && id.equals(q.optString("id"))) return false;
+            }
+            JSONArray sent = readArray(ctx, K_SENT);
+            for (int i = 0; i < sent.length(); i++) {
+                if (id.equals(sent.optString(i))) return false;
+            }
             queue.put(item);
             // Bỏ mục cũ nhất khi tràn — mục cũ nhất cũng là mục ít cứu được nhất
             // (phiếu đã quá hạn 60 phút thì máy chủ cũng từ chối).
             while (queue.length() > MAX_QUEUE) queue.remove(0);
             writeArray(ctx, K_QUEUE, queue);
+            return true;
         }
+    }
+
+    /** Đẩy hàng đợi trên luồng đẩy duy nhất. Gọi bao nhiêu lần cũng chỉ xếp hàng. */
+    public static void flushAsync(Context ctx) {
+        flushAsync(ctx, null);
+    }
+
+    public static void flushAsync(Context ctx, Done done) {
+        final Context app = ctx.getApplicationContext();
+        FLUSHER.execute(() -> {
+            boolean drained = false;
+            try {
+                drained = flush(app);
+            } catch (Exception e) {
+                log(app, "Lỗi đẩy hàng đợi: " + e.getMessage());
+            }
+            if (done != null) {
+                try {
+                    done.run(drained);
+                } catch (Exception ignored) {
+                }
+            }
+        });
     }
 
     public static int queueSize(Context ctx) {
@@ -167,9 +256,12 @@ public final class Bridge {
      * Đẩy hết hàng đợi. Gặp mục nào gửi hỏng thì DỪNG và giữ nguyên phần còn
      * lại — thường là mất mạng hoặc máy chủ sập, cố thêm chỉ tốn pin.
      *
+     * ⚠️ Chỉ gọi từ luồng đẩy (`flushAsync`). Gọi thẳng từ luồng khác là quay lại
+     * đúng lỗi gửi đôi/xoá nhầm của bản 1.1.
+     *
      * @return true nếu đã đẩy sạch.
      */
-    public static boolean flush(Context ctx) {
+    private static boolean flush(Context ctx) {
         if (!isConfigured(ctx)) return false;
         while (true) {
             JSONObject head;
@@ -187,9 +279,25 @@ public final class Bridge {
             int code = postWithRetry(ctx, head);
             if (code >= 200 && code < 300) {
                 synchronized (LOCK) {
+                    // Xoá ĐÚNG mục vừa gửi, không xoá theo vị trí: trong lúc gửi
+                    // hàng đợi có thể đã đổi (tràn MAX_QUEUE bỏ mục đầu…).
+                    String sentStr = head.toString();
                     JSONArray queue = readArray(ctx, K_QUEUE);
-                    if (queue.length() > 0) queue.remove(0);
+                    for (int i = 0; i < queue.length(); i++) {
+                        JSONObject q = queue.optJSONObject(i);
+                        if (q != null && sentStr.equals(q.toString())) {
+                            queue.remove(i);
+                            break;
+                        }
+                    }
                     writeArray(ctx, K_QUEUE, queue);
+                    String id = head.optString("id");
+                    if (!id.isEmpty()) {
+                        JSONArray sent = readArray(ctx, K_SENT);
+                        sent.put(id);
+                        while (sent.length() > MAX_SENT_IDS) sent.remove(0);
+                        writeArray(ctx, K_SENT, sent);
+                    }
                 }
                 log(ctx, "Đã gửi: " + shorten(head.optString("text")));
             } else {
@@ -284,11 +392,50 @@ public final class Bridge {
             beat.put("appVersion", appVersion(ctx));
             beat.put("queueSize", queueSize(ctx));
             beat.put("listenerOk", hasNotificationAccess(ctx));
+            putDeviceState(ctx, beat);
+            String bankPkg = allowedPackages(ctx)[0];
+            if (Build.VERSION.SDK_INT >= 23 && !bankPkg.isEmpty()) {
+                PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+                if (pm != null) beat.put("bankAppBatteryExempt", pm.isIgnoringBatteryOptimizations(bankPkg));
+            }
             int code = post(ctx, PATH_PING, beat);
             if (code == 401) log(ctx, "Nhịp thở bị từ chối: sai khóa cầu nối");
             return code >= 200 && code < 300;
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    /**
+     * Tình trạng máy lúc này: đang sạc không, có đang ngủ sâu (Doze) không, có
+     * bật tiết kiệm pin không, đang dùng mạng gì.
+     *
+     * Vì sao cần: rà 15/12/2026 thấy 12% thông báo VCB tới điện thoại trễ hơn 1
+     * phút (buổi tối tới 30%). Khúc đó nằm giữa VCB và app DigiBiz, code mình
+     * không với tới. Gắn tình trạng máy vào từng gói thì mới biết trễ là do máy
+     * ngủ/hãm pin (chữa bằng cài đặt) hay do phía VCB (đành chịu).
+     */
+    public static void putDeviceState(Context ctx, JSONObject o) {
+        try {
+            Intent bat = ctx.getApplicationContext()
+                    .registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bat != null) {
+                int plugged = bat.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+                o.put("charging", plugged != 0);
+                int level = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+                if (level >= 0 && scale > 0) o.put("battery", Math.round(level * 100f / scale));
+            }
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                o.put("powerSave", pm.isPowerSaveMode());
+                if (Build.VERSION.SDK_INT >= 23) o.put("deviceIdle", pm.isDeviceIdleMode());
+            }
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkInfo ni = cm == null ? null : cm.getActiveNetworkInfo();
+            o.put("net", ni == null || !ni.isConnected() ? "none"
+                    : ni.getType() == ConnectivityManager.TYPE_WIFI ? "wifi" : "cell");
+        } catch (Exception ignored) {
         }
     }
 

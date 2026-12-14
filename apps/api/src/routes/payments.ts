@@ -125,10 +125,21 @@ function buildTransferPayload(branch: any, paymentCode: string, amount: number) 
  * khoảng trắng, đầu chuỗi), và bỏ luôn yêu cầu phải có gạch nối ngay sau TODA.
  * Đòi ít nhất 2 ký tự phía sau để "HKD TODA CAFE" trong mọi thông báo không bị
  * nhận nhầm thành mã.
+ *
+ * ⚠️ Rà 15/12/2026 (30 ngày, 16 lượt thu ngân phải bấm tay): kênh VPBank/Kienlong
+ * thay gạch nối bằng DẤU CÁCH — `Ref 6321VPBKI2RQCK9K.TODA 18 O2YGAH.20261117…`.
+ * Regex trên chỉ bắt được "TODA" trơn (rồi bị `{2,}` loại) nên trượt hẳn. Regex
+ * thứ hai bắt dạng có dấu phân cách và dựng lại về `TODA-<số>-<6 ký tự>`; đòi
+ * CHỮ SỐ ngay sau TODA nên "TODA CAFE" vẫn không khớp.
  */
 function extractPaymentCodes(content: string): string[] {
-  const found = content.toUpperCase().match(/(?<![A-Z0-9])TODA[-A-Z0-9]{2,}/g) || [];
-  return Array.from(new Set(found));
+  const upper = content.toUpperCase();
+  const found = upper.match(/(?<![A-Z0-9])TODA[-A-Z0-9]{2,}/g) || [];
+  const spaced = Array.from(
+    upper.matchAll(/(?<![A-Z0-9])TODA[ ._]+(\d{1,8})[ ._-]+([A-Z0-9]{6})(?![A-Z0-9])/g),
+    (m) => `TODA-${m[1]}-${m[2]}`,
+  );
+  return Array.from(new Set([...found, ...spaced]));
 }
 
 function extractPaymentCode(content: string) {
@@ -1327,6 +1338,19 @@ payments.post("/webhooks/bridge-ping", async (c) => {
   // Chỉ coi là mù khi điện thoại BÁO RÕ là false. Bản APK cũ chưa biết gửi
   // trường này — thiếu mà mặc định false thì POS báo đỏ oan suốt.
   const listenerOk = body.listenerOk !== false;
+
+  // APK 1.2+ khai thêm tình trạng máy. Chỉ ghi log khi có thứ làm app NGÂN HÀNG
+  // nhận thông báo trễ (rà 15/12/2026: 12% thông báo VCB về điện thoại trễ >1
+  // phút) — ghi mỗi 5 phút thì log ngập. Không lưu bảng: chưa cần lịch sử.
+  if (body.bankAppBatteryExempt === false || body.powerSave === true) {
+    logger.warn("Điện thoại cầu nối đang hãm app ngân hàng — thông báo có thể về trễ", {
+      branchId: auth.branchId,
+      bankAppBatteryExempt: body.bankAppBatteryExempt,
+      powerSave: body.powerSave,
+      charging: body.charging,
+      deviceIdle: body.deviceIdle,
+    });
+  }
 
   await db
     .insert(schema.bridgeHeartbeats)

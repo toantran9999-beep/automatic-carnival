@@ -67,9 +67,14 @@ public class BankNotificationListener extends NotificationListenerService {
             item.put("text", text);
             item.put("bigText", bigText);
             if (lineArr.length() > 0) item.put("textLines", lineArr);
+            // Chẩn đoán trễ (bản 1.2): `when` là mốc app ngân hàng tự gắn cho thông
+            // báo, `postedAt` là lúc hệ thống đăng nó lên máy. Đem hai mốc này so
+            // với giờ VCB ghi trong nội dung thì biết trễ nằm ở VCB hay ở máy.
+            item.put("when", sbn.getNotification().when);
+            Bridge.putDeviceState(this, item);
 
-            Bridge.enqueue(this, item);
-            new Thread(() -> Bridge.flush(getApplicationContext())).start();
+            // Android hay bắn lặp cùng một thông báo — trùng thì thôi, khỏi gửi đôi.
+            if (Bridge.enqueue(this, item)) Bridge.flushAsync(this);
         } catch (Exception e) {
             Bridge.log(this, "Lỗi đọc thông báo: " + e.getMessage());
         }
@@ -94,7 +99,7 @@ public class BankNotificationListener extends NotificationListenerService {
         // Android dựng lại trình nghe cũng là dịp dựng lại dịch vụ nổi: hai thứ
         // này giữ nhau, mất một cái là cái kia kéo về.
         if (Bridge.isConfigured(this)) BridgeService.start(this);
-        new Thread(() -> Bridge.flush(getApplicationContext())).start();
+        Bridge.flushAsync(this);
     }
 
     private static String str(CharSequence cs) {

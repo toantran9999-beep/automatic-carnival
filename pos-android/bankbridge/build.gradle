@@ -17,8 +17,8 @@ android {
         // ⚠️ TĂNG mỗi lần sửa APK. Điện thoại khai số này về máy chủ qua nhịp thở
         // và nó hiện ở Cài đặt → Chi nhánh — quên tăng là mất luôn cách duy nhất
         // biết máy đang chạy bản nào.
-        versionCode 2
-        versionName "1.1"
+        versionCode 3
+        versionName "1.2"
     }
 
     buildTypes {

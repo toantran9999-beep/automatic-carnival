@@ -126,6 +126,25 @@ Mấy dòng này diệt tiến trình nền rất mạnh. Làm thêm:
 Không làm mấy bước này thì app chạy vài tiếng rồi im, và **không báo lỗi gì cả**
 — chỉ đơn giản là không đơn nào tự chốt nữa.
 
+### ⚠️ Làm Y HỆT cho app **VCB DigiBiz** (`com.vcb.sme`), không chỉ app cầu nối
+
+Rà 15/12/2026, 30 ngày thật: khúc điện thoại → máy chủ luôn dưới 8 giây, nhưng
+khúc **VCB → app DigiBiz trên điện thoại** có **12% thông báo trễ hơn 1 phút**
+(có lượt 55 phút; buổi tối 17–20h trễ tới ~30%). Thu ngân chờ không nổi, bấm tay.
+Cầu nối chỉ đọc được thông báo SAU khi DigiBiz hiện nó lên — DigiBiz bị hãm thì
+cầu nối có khoẻ mấy cũng phải chờ.
+
+- Cài đặt → Ứng dụng → VCB DigiBiz → Tiết kiệm pin: **Không hạn chế**; bật **Tự khởi động**
+- **Khoá** DigiBiz trong trình đa nhiệm
+- **TẮT** "Tạm dừng hoạt động ứng dụng nếu không sử dụng"
+- **Cắm sạc** điện thoại cầu nối suốt giờ bán (đang sạc thì Android không ngủ sâu/Doze)
+- Wi-Fi: "Giữ Wi-Fi bật khi ngủ" = Luôn luôn; **tắt** Tiết kiệm pin / Siêu tiết kiệm pin
+
+Từ bản 1.2, mỗi gói gửi kèm `when` (mốc DigiBiz gắn), `charging`, `deviceIdle`,
+`powerSave`, `net`; nhịp thở kèm `bankAppBatteryExempt`. Máy chủ ghi cảnh báo
+vào log khi DigiBiz chưa được miễn tối ưu pin hoặc máy bật tiết kiệm pin. Đo trễ:
+giờ VCB trong nội dung (`lúc dd-mm-yyyy HH:MM:SS`) so với `payload.postedAt`.
+
 ## Nhịp thở — chỗ chữa lỗi "chết câm"
 
 Cầu nối chỉ lên tiếng khi có tiền vào, nên **im vì chết** và **im vì vắng khách**

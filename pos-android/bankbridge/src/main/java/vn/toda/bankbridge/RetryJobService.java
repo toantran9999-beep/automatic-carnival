@@ -13,13 +13,13 @@ public class RetryJobService extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters params) {
-        new Thread(() -> {
-            boolean done = Bridge.flush(getApplicationContext());
-            // done=false → Bridge.flush đã tự hẹn lượt sau, nên báo hệ thống là
-            // xong việc lần này thay vì để nó tự thử lại chồng lên.
+        // Đi qua luồng đẩy chung — chạy song song với lượt đẩy khác là gửi đôi.
+        Bridge.flushAsync(this, done -> {
+            // done=false → flush đã tự hẹn lượt sau, nên báo hệ thống là xong
+            // việc lần này thay vì để nó tự thử lại chồng lên.
             jobFinished(params, false);
             if (!done) Bridge.scheduleRetry(getApplicationContext());
-        }).start();
+        });
         return true; // còn chạy trên luồng nền
     }
 

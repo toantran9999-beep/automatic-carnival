@@ -5,8 +5,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { WsMessage } from "@restai/types";
 import { toast } from "sonner";
 import { Printer, Loader2, Banknote, CreditCard, Landmark, Clock3, Wallet } from "lucide-react";
-import { Input } from "@restai/ui/components/input";
-import { Label } from "@restai/ui/components/label";
 import { Button } from "@restai/ui/components/button";
 import {
   Dialog,
@@ -83,8 +81,6 @@ export function PosPaymentDialog({
   const { data: paymentRequest } = usePaymentRequest(paymentRequestId);
   const printReceipt = usePrintReceipt();
 
-  const currency = (branchSettings as any)?.currency || "VND";
-
   // Khóa bí mật đã bị máy chủ che (chỉ còn cờ *_set), nên chỉ kiểm phần công khai.
   const momoCfg = (branchSettings as any)?.settings?.payment?.momo;
   const momoEnabled = Boolean(
@@ -104,7 +100,7 @@ export function PosPaymentDialog({
   // Pre-fill amount tendered with exact total
   useEffect(() => {
     if (open) {
-      setAmountTendered((totalAmount / 100).toString());
+      setAmountTendered(String(Math.ceil(totalAmount / 100)));
       finishedRef.current = false;
       setMethod("cash");
       setPaymentRequestId(undefined);
@@ -352,6 +348,8 @@ export function PosPaymentDialog({
   const handleConfirmQrPaid = (shouldPrint: boolean) => recordPayment("transfer", shouldPrint);
 
   const handlePaymentSubmit = async (shouldPrint: boolean) => {
+    // Chặn cả ở hàm (không chỉ ở nút): tiền mặt thiếu / trống / vượt trần thì không ghi thu.
+    if (!isQrMethod && !cashCheck.ok) return;
     if (isQrMethod) {
       await handleQrBill(method === "momo" ? "momo" : "sepay");
       return;
@@ -359,9 +357,35 @@ export function PosPaymentDialog({
     await recordPayment(method, shouldPrint);
   };
 
-  const tenderedCents = Math.round((parseFloat(amountTendered) || 0) * 100);
-  const showChange = method === "cash" && tenderedCents > totalAmount;
-  const changeAmount = showChange ? tenderedCents - totalAmount : 0;
+  /**
+   * Tiền khách đưa (anh Toàn duyệt 14/12): CHỈ số nguyên đồng, trần 20.000.000đ.
+   * Trống / thiếu / vượt trần → khoá CẢ HAI nút thu và ghi lý do ngay dưới ô.
+   * Trước đây ô kiểu number nhận cả "1e5", số âm, số lẻ, và thiếu tiền vẫn thu được.
+   * Chỉ áp cho Tiền mặt — Thẻ/Chuyển khoản không có ô này.
+   */
+  const MAX_CASH_VND = 20_000_000;
+  const totalVnd = Math.ceil(totalAmount / 100);
+  // Đơn lớn hơn trần (đơn sỉ) thì trần nâng bằng tổng đơn, kẻo không bao giờ thu tiền mặt được.
+  const cashCap = Math.max(MAX_CASH_VND, totalVnd);
+  const tenderedVnd = amountTendered === "" ? null : Number(amountTendered);
+  const cashCheck: { ok: boolean; short?: boolean; msg?: string; change?: number } =
+    method !== "cash"
+      ? { ok: true }
+      : tenderedVnd === null
+        ? { ok: false, msg: lang === "vi" ? "Nhập số tiền khách đưa" : "Enter cash received" }
+        : tenderedVnd > cashCap
+          ? { ok: false, msg: `${lang === "vi" ? "Tối đa" : "Max"} ${formatCurrency(cashCap * 100)}` }
+          : tenderedVnd < totalVnd
+            ? { ok: false, short: true, msg: `${lang === "vi" ? "Thiếu" : "Short"} ${formatCurrency((totalVnd - tenderedVnd) * 100)}` }
+            : { ok: true, change: (tenderedVnd - totalVnd) * 100 };
+  /** Mấy mệnh giá khách hay đưa: đủ tiền + các mốc tròn gần nhất (tối đa 5 nút). */
+  const quickAmounts = (() => {
+    const set = new Set<number>([totalVnd]);
+    for (const b of [10_000, 20_000, 50_000, 100_000, 200_000, 500_000]) if (b > totalVnd) set.add(b);
+    for (const r of [10_000, 50_000, 100_000, 500_000, 1_000_000]) set.add(Math.ceil(totalVnd / r) * r);
+    return [...set].filter((v) => v >= totalVnd && v <= cashCap).sort((a, b) => a - b).slice(0, 5);
+  })();
+  const payBlocked = processing || !cashCheck.ok;
   const transferRequest = paymentRequest as any;
   const expiresAt = transferRequest?.expires_at ? new Date(transferRequest.expires_at) : null;
   const isExpired = Boolean(expiresAt && Date.now() > expiresAt.getTime());
@@ -383,212 +407,264 @@ export function PosPaymentDialog({
             ? "Đang chờ chuyển khoản"
             : "";
 
+  const methods = [
+    { id: "cash", label: t("payments.cash"), icon: Banknote },
+    { id: "transfer", label: t("payments.transfer"), icon: Landmark },
+    { id: "card", label: t("payments.card"), icon: CreditCard },
+    ...(momoEnabled ? [{ id: "momo", label: "MoMo", icon: Wallet }] : []),
+  ];
+
   return (
     <Dialog open={open} onOpenChange={(val) => !processing && onOpenChange(val)}>
-      {/* overflow-x-hidden: khoá hẳn chiều ngang. DialogContent có `overflow-y-auto`,
-          mà theo luật CSS khoá một chiều là chiều kia tự thành cuộn được — nội dung
-          lỡ rộng hơn khung thì nó âm thầm trượt ngang và cắt cụt, nhân viên không
-          hề biết là mình đang thiếu chữ. */}
-      <DialogContent className="max-w-md overflow-x-hidden">
-        <DialogHeader>
-          <DialogTitle className="text-xl font-bold flex items-center gap-2">
-            <Printer className="h-5 w-5 text-accent-text" />
-            {lang === "vi" ? `Thanh toán Đơn hàng #${orderNumber}` : `Pay Order #${orderNumber}`}
+      {/* overflow-x-hidden ở thân cuộn: khoá hẳn chiều ngang. Theo luật CSS khoá
+          một chiều là chiều kia tự thành cuộn được — nội dung lỡ rộng hơn khung thì
+          nó âm thầm trượt ngang và cắt cụt, nhân viên không hề biết là mình đang
+          thiếu chữ. */}
+      <DialogContent className="flex max-h-[min(860px,calc(100dvh-2rem))] w-[calc(100%-1rem)] max-w-[460px] flex-col gap-0 overflow-hidden rounded-2xl p-0">
+        <DialogHeader className="space-y-0.5 border-b border-border px-5 py-4 pr-14 text-left">
+          <DialogTitle className="text-lg font-bold">
+            {lang === "vi" ? "Thu tiền" : "Take payment"}
+            {tableNumber ? ` · ${lang === "vi" ? "Bàn" : "Table"} ${tableNumber}` : ""}
           </DialogTitle>
+          <p className="text-sm text-muted-foreground">
+            {lang === "vi" ? "Đơn" : "Order"} #{orderNumber}
+            {customerName ? ` · ${customerName}` : ""}
+          </p>
         </DialogHeader>
 
-          <div className="space-y-4 py-2 text-sm">
-            {/* Totals panel */}
-            {/* min-w-0 + shrink-0: nhãn co lại trước, SỐ TIỀN không bao giờ bị đẩy
-                ra ngoài khung — mất số tiền là mất thứ quan trọng nhất của màn này. */}
-            <div className="rounded-xl border bg-muted/30 p-4 space-y-2">
-              <div className="flex justify-between gap-3 text-muted-foreground">
-                <span className="min-w-0">{t("pos.subtotal")}</span>
-                <span className="shrink-0 tabular-nums">{formatCurrency(totalAmount - taxAmount)}</span>
-              </div>
-              <div className="flex justify-between gap-3 text-muted-foreground">
-                <span className="min-w-0">{t("pos.tax")}</span>
-                <span className="shrink-0 tabular-nums">{formatCurrency(taxAmount)}</span>
-              </div>
-              <div className="flex justify-between gap-3 font-bold text-lg border-t pt-2 mt-1">
-                <span className="min-w-0">{t("pos.total")}</span>
-                <span className="shrink-0 tabular-nums text-accent-text">{formatCurrency(totalAmount)}</span>
-              </div>
+        <div className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-5 py-4 text-sm">
+          {/* Tổng tiền — thứ quan trọng nhất của màn này, to và ở giữa. */}
+          <div className="text-center">
+            <div className="text-[34px] font-extrabold leading-tight tabular-nums text-accent-text">
+              {formatCurrency(totalAmount)}
             </div>
-
-            {/* Payment Method */}
-            <div className="space-y-1.5">
-              <Label className="font-semibold">{t("payments.method")}</Label>
-              {/* MoMo chỉ hiện khi chi nhánh đã bật + nhập khóa, kẻo thu ngân bấm
-                  vào rồi nhận lỗi cấu hình ngay trước mặt khách. */}
-              <div className={`grid gap-2 ${momoEnabled ? "grid-cols-4" : "grid-cols-3"}`}>
-                {[
-                  { id: "cash", label: t("payments.cash"), icon: Banknote },
-                  { id: "card", label: t("payments.card"), icon: CreditCard },
-                  { id: "transfer", label: t("payments.transfer"), icon: Landmark },
-                  ...(momoEnabled ? [{ id: "momo", label: "MoMo", icon: Wallet }] : []),
-                ].map((item) => {
-                  const Icon = item.icon;
-                  const active = method === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setMethod(item.id)}
-                      className={`flex min-h-16 flex-col items-center justify-center p-3 rounded-xl border text-sm gap-1.5 transition-all font-medium ${
-                        active
-                          ? "border-primary bg-primary/5 text-accent-text shadow-sm"
-                          : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                      }`}
-                    >
-                      <Icon className="h-5.5 w-5.5" />
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Cảnh báo, KHÔNG chặn: khách in phiếu QR rồi đổi ý trả tiền mặt là
-                  chuyện có thật (dữ liệu 26-29/07 có 8 đơn kiểu đó). Chặn cứng chỉ
-                  đẻ ra cách lách tệ hơn. Nếu số liệu vẫn sai thì mới siết. */}
-              {!isQrMethod && reusableQrRequest && (
-                <p className="rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
-                  ⚠️ Đơn này đã in phiếu chuyển khoản QR. Chỉ chọn Tiền mặt/Thẻ nếu khách
-                  đổi ý trả kiểu khác.
-                </p>
-              )}
-            </div>
-
-            {/* Tendered and change */}
-            {method === "cash" && (
-              <div className="space-y-2 pt-1.5 animate-in fade-in duration-200">
-                <div className="flex justify-between items-center">
-                  <Label htmlFor="tendered">{lang === "vi" ? "Khách đưa" : "Amount Tendered"}</Label>
-                  {showChange && (
-                    <span className="text-xs font-bold text-green-600 dark:text-green-400">
-                      {lang === "vi" ? "Tiền thối:" : "Change:"} {formatCurrency(changeAmount)}
-                    </span>
-                  )}
-                </div>
-                <Input
-                  id="tendered"
-                  type="number"
-                  step={currency === "VND" ? "1000" : "0.01"}
-                  placeholder="0"
-                  value={amountTendered}
-                  onChange={(e) => setAmountTendered(e.target.value)}
-                  className="h-12 font-mono text-lg text-right pr-3"
-                />
-              </div>
-            )}
-
-            {isQrMethod && transferRequest && (
-              <div className="space-y-3 rounded-xl border bg-muted/20 p-4 animate-in fade-in duration-200">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="font-semibold flex items-center gap-2">
-                    <Clock3 className="h-4 w-4 text-accent-text" />
-                    {transferStatus}
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleQrBill(method === "momo" ? "momo" : "sepay")}
-                    disabled={processing}
-                  >
-                    {transferRequest.status === "expired" || isExpired || isCancelled
-                      ? "In phiếu mới"
-                      : "In lại phiếu"}
-                  </Button>
-                </div>
-                {/* Cầu nối ngân hàng chết thì đơn KHÔNG tự chốt, mà nó chết rất
-                    âm thầm — 04/08/2026 im 9 tiếng liền, hai lượt chuyển khoản
-                    phải bấm tay mà không ai biết là hỏng. Dòng này để thu ngân
-                    thấy ngay lúc đang chờ tiền, chứ không phải phát hiện ra vào
-                    cuối ngày khi đối sổ. */}
-                {/* Tiền đã về tài khoản nhưng không khớp phiếu. Đây là tin quan
-                    trọng nhất có thể hiện ở màn này — tiền của khách đang nằm
-                    trong tài khoản mà đơn chưa chốt. Để trên cả cảnh báo cầu nối. */}
-                {mismatch && (
-                  <div className="rounded-md border border-destructive bg-destructive/10 px-2 py-2 text-xs text-destructive">
-                    <div className="font-bold">⚠️ Đã nhận {formatCurrency(mismatch.received)} nhưng chưa chốt được</div>
-                    <div className="mt-0.5">
-                      Bàn đang cần trả <b>{formatCurrency(mismatch.due)}</b> — món đã đổi sau khi in phiếu.
-                    </div>
-                    <div className="mt-1">
-                      Kiểm lại món trên bàn, rồi bấm <b>In phiếu mới</b>. Nếu số tiền khách chuyển
-                      đã đủ, thu phần còn thiếu hoặc bấm nút xanh bên dưới để chốt tay.
-                    </div>
-                  </div>
-                )}
-                {/* Số tiền THẬT trên tờ phiếu khách đang cầm, do máy chủ tính.
-                    Màn hình này có thể đang hiện con số cũ trong bộ nhớ đệm —
-                    chỉ hiện thêm dòng này khi hai số khác nhau, để thu ngân đọc
-                    đúng cái khách phải trả chứ không đọc cái trên đầu màn hình. */}
-                {!isCancelled && transferRequest.amount !== totalAmount && (
-                  <p className="rounded-md bg-amber-500/10 px-2 py-1.5 text-xs font-semibold text-amber-700">
-                    Phiếu đã in ghi <b>{formatCurrency(transferRequest.amount)}</b> — đây mới là số
-                    khách phải chuyển.
-                  </p>
-                )}
-                {isCancelled && !mismatch && (
-                  <p className="rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
-                    ⚠️ Món trên bàn đã đổi sau khi in phiếu, nên phiếu QR cũ không dùng được nữa.
-                    Bấm <b>In phiếu mới</b> rồi đưa khách tờ mới.
-                  </p>
-                )}
-                {bridgeDown && (
-                  <p className="rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
-                    ⚠️ Cầu nối ngân hàng mất tín hiệu
-                    {typeof bridge?.minutesSince === "number" ? ` ${bridge.minutesSince} phút` : ""} — đơn
-                    này sẽ <strong>KHÔNG tự chốt</strong>. Khách chuyển xong thì bấm nút xanh bên dưới.
-                    {bridge?.listenerOk === false && " (Điện thoại đã tắt quyền đọc thông báo.)"}
-                  </p>
-                )}
-                {/* ⚠️ KHÔNG vẽ mã QR ở đây, ở bất kỳ máy nào.
-                    Trước đây máy bấm đơn tự dựng QR rồi hiện lên màn hình, nên
-                    điện thoại nhân viên thành ra một cái QR chuyển khoản di động.
-                    Chủ quán chốt: mọi mã phải do TRẠM QUẦY in ra giấy rồi bưng cho
-                    khách. Máy chủ gửi thẳng lệnh in qua WS `print:transfer`; màn
-                    hình này chỉ còn là chỗ theo dõi và xác nhận đã nhận tiền. */}
-                <div className="rounded-lg border border-dashed bg-background/60 p-3 text-xs leading-snug">
-                  <div className="font-semibold text-foreground">
-                    Đã gửi phiếu QR ra trạm quầy — lấy phiếu đem cho khách
-                  </div>
-                  <div className="mt-0.5 text-muted-foreground">
-                    {method === "momo"
-                      ? "Trên phiếu ghi rõ khách quét bằng app MoMo."
-                      : "Trên phiếu ghi rõ khách quét bằng app ngân hàng."}{" "}
-                    Không thấy phiếu ra thì bấm “In lại phiếu”.
-                  </div>
-                </div>
-                <div className="space-y-1 text-xs">
-                  {method !== "momo" && (
-                    <div>Mã: <span className="font-mono font-bold">{transferRequest.payment_code}</span></div>
-                  )}
-                  <div>
-                    Hết hạn: {expiresAt ? expiresAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "-"}
-                  </div>
-                  <div>Số tiền: {formatCurrency(transferRequest.amount)}</div>
-                  {transferRequest.paid_amount > 0 && transferRequest.paid_amount < transferRequest.amount && (
-                    <div className="text-destructive">Đã nhận: {formatCurrency(transferRequest.paid_amount)}</div>
-                  )}
-                </div>
+            {taxAmount > 0 && (
+              <div className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                {t("pos.subtotal")} {formatCurrency(totalAmount - taxAmount)} · {t("pos.tax")}{" "}
+                {formatCurrency(taxAmount)}
               </div>
             )}
           </div>
 
+          {/* Phương thức. MoMo chỉ hiện khi chi nhánh đã bật + nhập khóa, kẻo thu
+              ngân bấm vào rồi nhận lỗi cấu hình ngay trước mặt khách. */}
+          <div
+            role="group"
+            aria-label={t("payments.method")}
+            className={`grid gap-2 ${momoEnabled ? "grid-cols-4" : "grid-cols-3"}`}
+          >
+            {methods.map((item) => {
+              const Icon = item.icon;
+              const active = method === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={active}
+                  disabled={processing}
+                  onClick={() => setMethod(item.id)}
+                  className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border-[1.5px] p-2 text-sm font-semibold transition-colors ${
+                    active
+                      ? "border-primary bg-primary/10 text-accent-text"
+                      : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                  }`}
+                >
+                  <Icon className="h-5.5 w-5.5" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Cảnh báo, KHÔNG chặn: khách in phiếu QR rồi đổi ý trả tiền mặt là
+              chuyện có thật (dữ liệu 26-29/07 có 8 đơn kiểu đó). Chặn cứng chỉ
+              đẻ ra cách lách tệ hơn. Nếu số liệu vẫn sai thì mới siết. */}
+          {!isQrMethod && reusableQrRequest && (
+            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              ⚠️ Đơn này đã in phiếu chuyển khoản QR. Chỉ chọn Tiền mặt/Thẻ nếu khách
+              đổi ý trả kiểu khác.
+            </p>
+          )}
+
+          {method === "cash" && (
+            <div className="space-y-2">
+              <label htmlFor="tendered" className="block text-base font-semibold">
+                {lang === "vi" ? "Khách đưa" : "Cash received"}
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {quickAmounts.map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={amountTendered === String(v)}
+                    disabled={processing}
+                    onClick={() => setAmountTendered(String(v))}
+                    className={`min-h-11 rounded-xl border-[1.5px] px-3.5 text-sm font-semibold tabular-nums transition-colors ${
+                      amountTendered === String(v)
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-card hover:border-primary/40"
+                    }`}
+                  >
+                    {v === totalVnd
+                      ? lang === "vi" ? "Đủ tiền" : "Exact"
+                      : `${(v / 1000).toLocaleString("vi-VN")}k`}
+                  </button>
+                ))}
+              </div>
+              {/* Chỉ nhận chữ số: bỏ hết dấu chấm, chữ, dấu trừ ngay khi gõ. */}
+              <input
+                id="tendered"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={9}
+                placeholder="0"
+                value={amountTendered}
+                disabled={processing}
+                aria-describedby="tendered-check"
+                aria-invalid={!cashCheck.ok}
+                onChange={(e) => setAmountTendered(e.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, ""))}
+                className={`h-12 w-full rounded-xl border-[1.5px] bg-background px-3 text-right text-lg font-semibold tabular-nums outline-none focus:border-primary ${
+                  cashCheck.ok ? "border-border" : "border-destructive"
+                }`}
+              />
+              <div
+                id="tendered-check"
+                aria-live="polite"
+                className="flex items-baseline justify-between gap-3 px-0.5 font-semibold"
+              >
+                {cashCheck.ok ? (
+                  <>
+                    <span className="text-muted-foreground">{lang === "vi" ? "Tiền thừa" : "Change"}</span>
+                    <b className="shrink-0 whitespace-nowrap text-[22px] tabular-nums text-accent-text">
+                      {formatCurrency(cashCheck.change ?? 0)}
+                    </b>
+                  </>
+                ) : (
+                  <>
+                    <span className="min-w-0 text-sm text-destructive">
+                      {cashCheck.short ? (lang === "vi" ? "Khách đưa thiếu, chưa thu được" : "Not enough cash yet") : ""}
+                    </span>
+                    <b className="shrink-0 whitespace-nowrap text-base tabular-nums text-destructive">{cashCheck.msg}</b>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {method === "card" && (
+            <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+              {lang === "vi"
+                ? "Quẹt thẻ trên máy POS ngân hàng xong rồi mới bấm thu."
+                : "Swipe on the bank terminal first, then confirm."}
+            </p>
+          )}
+
+          {isQrMethod && transferRequest && (
+            <div className="space-y-3 rounded-xl border bg-muted/20 p-4 animate-in fade-in duration-200">
+              <div className="flex items-center justify-between gap-3">
+                <div className="font-semibold flex items-center gap-2">
+                  <Clock3 className="h-4 w-4 text-accent-text" />
+                  {transferStatus}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleQrBill(method === "momo" ? "momo" : "sepay")}
+                  disabled={processing}
+                >
+                  {transferRequest.status === "expired" || isExpired || isCancelled
+                    ? "In phiếu mới"
+                    : "In lại phiếu"}
+                </Button>
+              </div>
+              {/* Cầu nối ngân hàng chết thì đơn KHÔNG tự chốt, mà nó chết rất
+                  âm thầm — 04/08/2026 im 9 tiếng liền, hai lượt chuyển khoản
+                  phải bấm tay mà không ai biết là hỏng. Dòng này để thu ngân
+                  thấy ngay lúc đang chờ tiền, chứ không phải phát hiện ra vào
+                  cuối ngày khi đối sổ. */}
+              {/* Tiền đã về tài khoản nhưng không khớp phiếu. Đây là tin quan
+                  trọng nhất có thể hiện ở màn này — tiền của khách đang nằm
+                  trong tài khoản mà đơn chưa chốt. Để trên cả cảnh báo cầu nối. */}
+              {mismatch && (
+                <div className="rounded-md border border-destructive bg-destructive/10 px-2 py-2 text-xs text-destructive">
+                  <div className="font-bold">⚠️ Đã nhận {formatCurrency(mismatch.received)} nhưng chưa chốt được</div>
+                  <div className="mt-0.5">
+                    Bàn đang cần trả <b>{formatCurrency(mismatch.due)}</b> — món đã đổi sau khi in phiếu.
+                  </div>
+                  <div className="mt-1">
+                    Kiểm lại món trên bàn, rồi bấm <b>In phiếu mới</b>. Nếu số tiền khách chuyển
+                    đã đủ, thu phần còn thiếu hoặc bấm nút xanh bên dưới để chốt tay.
+                  </div>
+                </div>
+              )}
+              {/* Số tiền THẬT trên tờ phiếu khách đang cầm, do máy chủ tính.
+                  Màn hình này có thể đang hiện con số cũ trong bộ nhớ đệm —
+                  chỉ hiện thêm dòng này khi hai số khác nhau, để thu ngân đọc
+                  đúng cái khách phải trả chứ không đọc cái trên đầu màn hình. */}
+              {!isCancelled && transferRequest.amount !== totalAmount && (
+                <p className="rounded-md bg-amber-500/10 px-2 py-1.5 text-xs font-semibold text-amber-700">
+                  Phiếu đã in ghi <b>{formatCurrency(transferRequest.amount)}</b> — đây mới là số
+                  khách phải chuyển.
+                </p>
+              )}
+              {isCancelled && !mismatch && (
+                <p className="rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
+                  ⚠️ Món trên bàn đã đổi sau khi in phiếu, nên phiếu QR cũ không dùng được nữa.
+                  Bấm <b>In phiếu mới</b> rồi đưa khách tờ mới.
+                </p>
+              )}
+              {bridgeDown && (
+                <p className="rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
+                  ⚠️ Cầu nối ngân hàng mất tín hiệu
+                  {typeof bridge?.minutesSince === "number" ? ` ${bridge.minutesSince} phút` : ""} — đơn
+                  này sẽ <strong>KHÔNG tự chốt</strong>. Khách chuyển xong thì bấm nút xanh bên dưới.
+                  {bridge?.listenerOk === false && " (Điện thoại đã tắt quyền đọc thông báo.)"}
+                </p>
+              )}
+              {/* ⚠️ KHÔNG vẽ mã QR ở đây, ở bất kỳ máy nào.
+                  Trước đây máy bấm đơn tự dựng QR rồi hiện lên màn hình, nên
+                  điện thoại nhân viên thành ra một cái QR chuyển khoản di động.
+                  Chủ quán chốt: mọi mã phải do TRẠM QUẦY in ra giấy rồi bưng cho
+                  khách. Máy chủ gửi thẳng lệnh in qua WS `print:transfer`; màn
+                  hình này chỉ còn là chỗ theo dõi và xác nhận đã nhận tiền. */}
+              <div className="rounded-lg border border-dashed bg-background/60 p-3 text-xs leading-snug">
+                <div className="font-semibold text-foreground">
+                  Đã gửi phiếu QR ra trạm quầy — lấy phiếu đem cho khách
+                </div>
+                <div className="mt-0.5 text-muted-foreground">
+                  {method === "momo"
+                    ? "Trên phiếu ghi rõ khách quét bằng app MoMo."
+                    : "Trên phiếu ghi rõ khách quét bằng app ngân hàng."}{" "}
+                  Không thấy phiếu ra thì bấm “In lại phiếu”.
+                </div>
+              </div>
+              <div className="space-y-1 text-xs">
+                {method !== "momo" && (
+                  <div>Mã: <span className="font-mono font-bold">{transferRequest.payment_code}</span></div>
+                )}
+                <div>
+                  Hết hạn: {expiresAt ? expiresAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "-"}
+                </div>
+                <div>Số tiền: {formatCurrency(transferRequest.amount)}</div>
+                {transferRequest.paid_amount > 0 && transferRequest.paid_amount < transferRequest.amount && (
+                  <div className="text-destructive">Đã nhận: {formatCurrency(transferRequest.paid_amount)}</div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Hàng nút chốt — KHÔNG dùng DialogFooter dùng chung.
             DialogFooter đổi bố cục theo `sm:`, mà `sm:` đo theo MÀN HÌNH chứ không
-            đo theo khung: máy POS màn rộng nên nó bật ngang 3 nút trong khung chỉ
-            rộng 448px → đội ra ngoài, cắt cụt số tiền. Ở đây lưới 2 cột CỐ ĐỊNH, không
-            phụ thuộc cỡ màn hình.
+            đo theo khung: máy POS màn rộng nên nó bật ngang 3 nút trong khung hẹp
+            → đội ra ngoài, cắt cụt số tiền. Ở đây lưới 2 cột CỐ ĐỊNH.
 
             "Không in" và "& In" là HAI NÚT TO NGANG NHAU (anh Toàn chốt 26/11/2026):
-            trước đây "không in" là nút viền mỏng — ở luồng chuyển khoản còn là nút
-            trơn không viền — nằm dưới nút in to, trong khi quán dùng nó rất nhiều
-            (khách hay không lấy hóa đơn). Khác MÀU để không bấm nhầm. */}
-        <div className="mt-2 flex flex-col gap-2">
+            quán dùng "không in" rất nhiều (khách hay không lấy hóa đơn). Khác MÀU
+            để không bấm nhầm. */}
+        <div className="flex flex-col gap-2 border-t border-border px-5 pb-4 pt-3">
           {isQrMethod && transferRequest ? (
             // ĐÃ in phiếu QR → việc chính là xác nhận khách đã chuyển. Trước đây không
             // có nút này nên thu ngân bấm Tiền mặt/Thẻ, doanh thu chuyển khoản = 0.
@@ -596,7 +672,7 @@ export function PosPaymentDialog({
               <Button
                 onClick={() => handleConfirmQrPaid(false)}
                 disabled={processing}
-                className="h-16 w-full whitespace-normal px-2 text-base font-bold leading-tight bg-emerald-600 hover:bg-emerald-700 text-white"
+                className="h-16 w-full whitespace-normal rounded-xl px-2 text-base font-bold leading-tight bg-emerald-600 hover:bg-emerald-700 text-white"
               >
                 {processing ? <Loader2 className="h-5 w-5 animate-spin" /> : "Đã chuyển – KHÔNG IN"}
               </Button>
@@ -604,7 +680,7 @@ export function PosPaymentDialog({
                 variant="outline"
                 onClick={() => handleConfirmQrPaid(true)}
                 disabled={processing}
-                className="h-16 w-full whitespace-normal px-2 text-base font-bold leading-tight border-2 border-emerald-600 text-emerald-700 dark:text-emerald-400"
+                className="h-16 w-full whitespace-normal rounded-xl px-2 text-base font-bold leading-tight border-2 border-emerald-600 text-emerald-700 dark:text-emerald-400"
               >
                 <Printer className="h-5 w-5 shrink-0" />
                 Đã chuyển &amp; IN
@@ -616,7 +692,7 @@ export function PosPaymentDialog({
             <Button
               onClick={() => handlePaymentSubmit(true)}
               disabled={processing}
-              className="h-16 w-full text-base font-bold"
+              className="h-16 w-full rounded-xl text-base font-bold"
             >
               {processing ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
@@ -628,11 +704,12 @@ export function PosPaymentDialog({
               )}
             </Button>
           ) : (
+            // Tiền mặt thiếu / trống / vượt trần → khoá CẢ HAI nút (lý do ghi dưới ô).
             <div className="grid grid-cols-2 gap-2">
               <Button
                 onClick={() => handlePaymentSubmit(false)}
-                disabled={processing}
-                className="h-16 w-full whitespace-normal px-2 text-base font-bold leading-tight"
+                disabled={payBlocked}
+                className="h-16 w-full whitespace-normal rounded-xl px-2 text-base font-bold leading-tight"
               >
                 {processing ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
@@ -645,8 +722,8 @@ export function PosPaymentDialog({
               <Button
                 variant="outline"
                 onClick={() => handlePaymentSubmit(true)}
-                disabled={processing}
-                className="h-16 w-full whitespace-normal px-2 text-base font-bold leading-tight border-2 border-primary text-accent-text"
+                disabled={payBlocked}
+                className="h-16 w-full whitespace-normal rounded-xl px-2 text-base font-bold leading-tight border-2 border-primary text-accent-text"
               >
                 <Printer className="h-5 w-5 shrink-0" />
                 {lang === "vi" ? "Thu tiền & IN" : "Pay & print"}

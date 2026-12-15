@@ -616,7 +616,7 @@ function TablesPageNew() {
                               }}
                               className="h-11 flex-1 basis-[6.5rem] rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90"
                             >
-                              {lang === "vi" ? "Thu tiền" : "Take payment"}
+                              {lang === "vi" ? "Tính tiền" : "Take payment"}
                             </button>
                           </div>
                         ) : (

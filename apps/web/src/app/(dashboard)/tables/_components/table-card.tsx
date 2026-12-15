@@ -275,7 +275,7 @@ export function TableCard({
               className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-70"
             >
               {paying && <Loader2 className="h-4 w-4 animate-spin" />}
-              {vi ? "Thu tiền" : "Take payment"}
+              {vi ? "Tính tiền" : "Take payment"}
             </button>
           </div>
         ) : table.status === "available" ? (

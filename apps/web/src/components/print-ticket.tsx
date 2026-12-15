@@ -1994,7 +1994,7 @@ function buildShiftReportHtml(data: ShiftReportData): string {
   <div class="center bold">ĐỐI SOÁT TIỀN MẶT</div>
   <table class="totals">
     <tr><td>Tiền đầu ca:</td><td style="text-align:right;">${formatCents(data.openingCash)}</td></tr>
-    <tr><td>Thu tiền mặt:</td><td style="text-align:right;">${formatCents(data.cashSales)}</td></tr>
+    <tr><td>Bán tiền mặt:</td><td style="text-align:right;">${formatCents(data.cashSales)}</td></tr>
     <tr><td>Kỳ vọng:</td><td style="text-align:right;">${formatCents(data.expectedCash)}</td></tr>
     <tr><td>Đếm thực tế:</td><td style="text-align:right;">${formatCents(data.closingCash)}</td></tr>
     <tr class="bold"><td>Chênh lệch (${diffLabel}):</td><td style="text-align:right;">${formatCents(data.difference)}</td></tr>

@@ -641,7 +641,7 @@ export function PosPaymentDialog({
                 {processing ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
                 ) : lang === "vi" ? (
-                  "Thu tiền – KHÔNG IN"
+                  "Tính tiền – KHÔNG IN"
                 ) : (
                   "Pay – no receipt"
                 )}
@@ -653,7 +653,7 @@ export function PosPaymentDialog({
                 className="h-16 w-full whitespace-normal px-2 text-base font-bold leading-tight border-2 border-primary text-accent-text"
               >
                 <Printer className="h-5 w-5 shrink-0" />
-                {lang === "vi" ? "Thu tiền & IN" : "Pay & print"}
+                {lang === "vi" ? "Tính tiền & IN" : "Pay & print"}
               </Button>
             </div>
           )}

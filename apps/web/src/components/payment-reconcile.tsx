@@ -73,7 +73,7 @@ export function PaymentReconcile({
           <p className="mt-1 text-xs leading-snug text-muted-foreground">
             {gap > 0
               ? lang === "vi"
-                ? "Có đơn đã đóng mà chưa ghi lần thu tiền nào — kiểm lại ở trang Đơn hàng."
+                ? "Có đơn đã đóng mà chưa ghi lần tính tiền nào — kiểm lại ở trang Đơn hàng."
                 : "Some closed orders have no payment recorded — check the Orders page."
               : lang === "vi"
                 ? "Tiền đã thu nhiều hơn doanh thu đơn — có đơn bị ghi thu hai lần, kiểm lại ở trang Đơn hàng."

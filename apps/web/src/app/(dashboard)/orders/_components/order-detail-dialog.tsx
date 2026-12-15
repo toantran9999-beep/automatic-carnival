@@ -63,7 +63,7 @@ export function OrderDetailDialog({
       ? "Đơn cũ không lưu nhân viên order — hệ thống chỉ bắt đầu ghi từ 30/07/2026."
       : "Older orders have no staff recorded — tracking started 30 Jul 2026.",
     payments: isVi ? "Đã thu" : "Payments",
-    noPayment: isVi ? "Chưa thu tiền" : "Not paid yet",
+    noPayment: isVi ? "Chưa tính tiền" : "Not paid yet",
     notes: isVi ? "Ghi chú" : "Notes",
   };
 

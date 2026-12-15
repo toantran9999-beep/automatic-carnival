@@ -203,7 +203,7 @@ export function CloseShiftDialog({
 
           <div className="space-y-1 rounded-lg border p-3">
             <Row label={vi ? "Tiền đầu ca" : "Opening cash"} value={formatCurrency(shift.opening_cash)} />
-            <Row label={vi ? "Thu tiền mặt" : "Cash sales"} value={formatCurrency(s.cashSales)} />
+            <Row label={vi ? "Bán tiền mặt" : "Cash sales"} value={formatCurrency(s.cashSales)} />
             <Row label={vi ? "Tiền mặt kỳ vọng" : "Expected cash"} value={formatCurrency(s.expectedCash)} strong />
           </div>
 

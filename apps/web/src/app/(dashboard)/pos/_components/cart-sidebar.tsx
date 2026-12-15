@@ -373,7 +373,7 @@ function CartSidebarNew({
             <SmallButton
               className="col-span-2 border-2 border-emerald-600 font-bold text-emerald-700 dark:border-emerald-500 dark:text-emerald-400"
               icon={<Banknote className="h-5 w-5" />}
-              label={vi ? "Thu tiền ngay" : "Pay now"}
+              label={vi ? "Tính tiền ngay" : "Pay now"}
               loading={pendingAction === "pay"}
               disabled={!!pendingAction || needsTable}
               onClick={() => onCreateOrder(true)}

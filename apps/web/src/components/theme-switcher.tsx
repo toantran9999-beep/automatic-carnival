@@ -140,7 +140,7 @@ export function ThemeSwitcher() {
             {vi ? "Dự phòng · giao diện cũ (máy này)" : "Fallback · old screens (this device)"}
           </p>
           {([
-            ["pos", oldPos, vi ? "Bán hàng kiểu cũ" : "Old POS screen", vi ? "Tìm món, giỏ, tùy chọn, thu tiền" : "Search, cart, options, payment"],
+            ["pos", oldPos, vi ? "Bán hàng kiểu cũ" : "Old POS screen", vi ? "Tìm món, giỏ, tùy chọn, tính tiền" : "Search, cart, options, payment"],
             ["tables", oldTables, vi ? "Bàn ăn kiểu cũ" : "Old tables screen", vi ? "Thẻ bàn, lọc, mang về" : "Table cards, filters, takeaway"],
           ] as const).map(([area, on, title, hint]) => (
             <label

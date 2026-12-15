@@ -427,7 +427,7 @@ function PosPaymentDialogNew({
       <DialogContent className="flex max-h-[min(860px,calc(100dvh-2rem))] w-[calc(100%-1rem)] max-w-[460px] flex-col gap-0 overflow-hidden rounded-2xl p-0">
         <DialogHeader className="space-y-0.5 border-b border-border px-5 py-4 pr-14 text-left">
           <DialogTitle className="text-lg font-bold">
-            {lang === "vi" ? "Thu tiền" : "Take payment"}
+            {lang === "vi" ? "Tính tiền" : "Take payment"}
             {tableNumber ? ` · ${lang === "vi" ? "Bàn" : "Table"} ${tableNumber}` : ""}
           </DialogTitle>
           <p className="text-sm text-muted-foreground">
@@ -718,7 +718,7 @@ function PosPaymentDialogNew({
                 {processing ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
                 ) : lang === "vi" ? (
-                  "Thu tiền – KHÔNG IN"
+                  "Tính tiền – KHÔNG IN"
                 ) : (
                   "Pay – no receipt"
                 )}
@@ -730,7 +730,7 @@ function PosPaymentDialogNew({
                 className="h-16 w-full whitespace-normal rounded-xl px-2 text-base font-bold leading-tight border-2 border-primary text-accent-text"
               >
                 <Printer className="h-5 w-5 shrink-0" />
-                {lang === "vi" ? "Thu tiền & IN" : "Pay & print"}
+                {lang === "vi" ? "Tính tiền & IN" : "Pay & print"}
               </Button>
             </div>
           )}

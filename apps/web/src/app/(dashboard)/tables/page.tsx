@@ -5,17 +5,12 @@ import { useRouter } from "next/navigation";
 import { Button } from "@restai/ui/components/button";
 import { Tabs, TabsList, TabsTrigger } from "@restai/ui/components/tabs";
 import {
-  Select,
-  SelectTrigger,
-  SelectContent,
-  SelectItem,
-  SelectValue,
-} from "@restai/ui/components/select";
-import {
   Plus,
   RefreshCw,
   LayoutGrid,
   Map as MapIcon,
+  Printer,
+  XCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWebSocket } from "@/hooks/use-websocket";
@@ -35,7 +30,7 @@ import {
   type TakeawayOrder,
 } from "@/hooks/use-tables";
 import { useQueryClient } from "@tanstack/react-query";
-import { ShoppingBag, Clock } from "lucide-react";
+import { ShoppingBag } from "lucide-react";
 import { formatCurrency, formatElapsed } from "@/lib/utils";
 import { useNow } from "@/hooks/use-now";
 import { PosPaymentDialog } from "../pos/_components/pos-payment-dialog";
@@ -45,8 +40,9 @@ import { usePrefetchPosMenu } from "@/hooks/use-menu";
 import { PageHeader } from "@/components/page-header";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FloorPlannerView } from "./_components/floor-planner-view";
-import { GridView } from "./_components/grid-view";
-import { SpaceInfoCard } from "./_components/space-management";
+import { GridView, CARD_GRID, type TableSection } from "./_components/grid-view";
+import { CARD_TONE, StatusPill, clockTime } from "./_components/table-card";
+import { ActionsMenu } from "@/components/actions-menu";
 import { HistoryDialog } from "./_components/history-dialog";
 import { TableOperationsDialog } from "./_components/table-operations-dialog";
 import { canTouchLiveOps } from "@/lib/roles";
@@ -56,12 +52,29 @@ import { perfStart } from "@/lib/perf";
 /** Id giả cho tab "Mang về" — không phải khu vực thật trong DB. */
 const TAKEAWAY_TAB = "__takeaway__";
 
+type StatusFilter = "all" | "busy" | "free" | "unprinted";
+const isBusy = (t: any) => !!t.activeSession;
+const isFree = (t: any) => !t.activeSession && t.status === "available";
+const isUnprinted = (t: any) => (t.activeSession?.printIssue ?? "none") !== "none";
+const FILTER_TEST: Record<StatusFilter, (t: any) => boolean> = {
+  all: () => true,
+  busy: isBusy,
+  free: isFree,
+  unprinted: isUnprinted,
+};
+
+/** Đơn mở từ trước 0h hôm nay (giờ máy) — treo qua đêm là có chuyện, phải nổi lên. */
+function isFromEarlierDay(iso: string, now: number): boolean {
+  return new Date(iso).toDateString() !== new Date(now).toDateString();
+}
+
 export default function TablesPage() {
   const { t, lang } = useTranslation();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("all");
   const [viewMode, setViewMode] = useState<"grid" | "planner">("grid");
-  const [withBillOnly, setWithBillOnly] = useState(false);
+  /** Lọc theo trạng thái — áp trong khu đang chọn. Không áp cho tab Mang về. */
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: "table" | "space"; id: string; name: string } | null>(null);
   const [historyDialog, setHistoryDialog] = useState<any>(null);
   const [operationsDialog, setOperationsDialog] = useState<any>(null);
@@ -219,15 +232,25 @@ export default function TablesPage() {
   }, [allTables, activeTab]);
 
   const filteredTables = useMemo(
-    () => (withBillOnly ? zoneTables.filter((t: any) => t.activeSession) : zoneTables),
-    [zoneTables, withBillOnly]
+    () => zoneTables.filter(FILTER_TEST[statusFilter]),
+    [zoneTables, statusFilter]
   );
 
+  // Số trên từng nút lọc — đếm trong khu đang đứng, khớp với thứ sẽ hiện ra khi bấm.
+  const filterCounts = {
+    all: zoneTables.length,
+    busy: zoneTables.filter(isBusy).length,
+    free: zoneTables.filter(isFree).length,
+    unprinted: zoneTables.filter(isUnprinted).length,
+  };
+
+  const busyTables = allTables.filter(isBusy);
   const counts = {
     total: allTables.length,
-    available: allTables.filter((t: any) => t.status === "available").length,
-    occupied: allTables.filter((t: any) => t.status === "occupied").length,
+    busy: busyTables.length,
     reserved: allTables.filter((t: any) => t.status === "reserved").length,
+    // Tiền đang nằm trên các bàn chưa thu — cùng con số in to trên từng thẻ.
+    waiting: busyTables.reduce((s: number, t: any) => s + (Number(t.activeSession?.total) || 0), 0),
   };
 
   /**
@@ -258,6 +281,31 @@ export default function TablesPage() {
   }, [spaces, allTables, t]);
 
   const activeZone = zoneOptions.find((z) => z.id === activeTab);
+
+  /**
+   * "Tất cả" chia theo khu, mỗi khu một tiêu đề — nhìn là biết bàn nào nằm đâu,
+   * đúng thứ tự khu trong Cài đặt. Đứng trong một khu thì chỉ một lưới trơn
+   * (tên khu đã sáng trên tab), kèm mô tả/tầng của khu nếu có.
+   */
+  const sections: TableSection[] = useMemo(() => {
+    if (activeTab === "all") {
+      const list: TableSection[] = spaces.map((space: any) => ({
+        key: space.id,
+        title: space.name,
+        tables: filteredTables.filter((t: any) => t.space_id === space.id),
+      }));
+      const rest = filteredTables.filter((t: any) => !spaces.some((sp: any) => sp.id === t.space_id));
+      list.push({ key: "unassigned", title: spaces.length ? t("tables.unassigned") : undefined, tables: rest });
+      return list;
+    }
+    const space = spaces.find((sp: any) => sp.id === activeTab);
+    const note = space
+      ? [space.floor_number ? `${t("tables.floor")} ${space.floor_number}` : "", space.description || ""]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
+    return [{ key: activeTab, title: note ? activeZone?.name : undefined, note: note || undefined, tables: filteredTables }];
+  }, [activeTab, spaces, filteredTables, activeZone?.name, t]);
 
   /**
    * Kéo tab khu đang chọn vào giữa tầm nhìn. Không có nó thì mở lại trang lúc đang
@@ -330,29 +378,34 @@ export default function TablesPage() {
 
   return (
     <div className="space-y-3">
-      {/* Header */}
       <PageHeader
-        title={`${t("tables.title")} & ${t("tables.spaces")}`}
+        title={t("tables.title")}
         description={
           isLoading
             ? t("common.loading")
-            : `${counts.available} ${t("tables.free").toLowerCase()}, ${counts.occupied} ${t("tables.occupied").toLowerCase()} ${lang === "vi" ? "trong số" : "of"} ${counts.total} ${t("tables.tablesCount")}`
+            : lang === "vi"
+            ? `${counts.busy}/${counts.total} bàn đang dùng · ${formatCurrency(counts.waiting)} chờ thu${counts.reserved ? ` · ${counts.reserved} đã đặt` : ""}`
+            : `${counts.busy}/${counts.total} tables in use · ${formatCurrency(counts.waiting)} to collect${counts.reserved ? ` · ${counts.reserved} reserved` : ""}`
         }
         actions={
           <>
-            <div className="flex border rounded-md">
+            <div className="flex rounded-xl border p-0.5" role="group" aria-label={lang === "vi" ? "Kiểu xem" : "View"}>
               <Button
                 variant={viewMode === "grid" ? "default" : "ghost"}
-                size="sm"
-                className="rounded-r-none"
+                size="icon"
+                className="rounded-[10px]"
+                aria-label={lang === "vi" ? "Lưới thẻ" : "Grid"}
+                aria-pressed={viewMode === "grid"}
                 onClick={() => setViewMode("grid")}
               >
                 <LayoutGrid className="h-4 w-4" />
               </Button>
               <Button
                 variant={viewMode === "planner" ? "default" : "ghost"}
-                size="sm"
-                className="rounded-l-none"
+                size="icon"
+                className="rounded-[10px]"
+                aria-label={lang === "vi" ? "Sơ đồ" : "Floor plan"}
+                aria-pressed={viewMode === "planner"}
                 onClick={() => setViewMode("planner")}
               >
                 <MapIcon className="h-4 w-4" />
@@ -367,83 +420,19 @@ export default function TablesPage() {
                 {t("settings.tabFloor", "Sơ đồ bàn")}
               </Button>
             )}
+            {canOperate && (
+              <Button onClick={() => router.push("/pos?takeout=1")}>
+                <ShoppingBag className="h-4 w-4 mr-2" />
+                {lang === "vi" ? "Đơn mang về" : "Takeaway"}
+              </Button>
+            )}
           </>
         }
       />
 
-      {/* Dòng tổng gọn kiểu iPOS (thay 4 thẻ thống kê để dành chỗ cho sơ đồ bàn).
-          Nút gạt "Bàn có hóa đơn" đặt nhờ ở cuối dòng này — dòng chữ còn chỗ trống
-          bên phải, nên không tốn thêm dòng nào, mà hàng tab bên dưới được trọn bề
-          ngang để trượt. */}
-      {!isLoading && (
-        <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 text-sm text-muted-foreground">
-          {lang === "vi" ? "Toàn quán" : "All areas"}:{" "}
-          <span className="font-bold text-foreground">
-            {lang === "vi" ? "Trống" : "Free"} {counts.available}/{counts.total}{" "}
-            {lang === "vi" ? "bàn" : "tables"}
-          </span>
-          {counts.reserved > 0 && (
-            <span className="text-amber-600 dark:text-amber-400">
-              {" "}· {lang === "vi" ? "Đặt trước" : "Reserved"}: {counts.reserved}
-            </span>
-          )}
-          {/* Chỉ nói về khu vực khi THẬT SỰ đang đứng ở một khu. Trước đây chỉ kiểm
-              `activeTab !== "all"`, nên ở tab Mang về nó vẫn vẽ phần này rồi đi tra
-              tên khu theo id "__takeaway__" → không có → ra "— : Trống 0/0 bàn".
-              `activeZone` đã gom sẵn tên + số bàn trống, khỏi tra lại `spaces`. */}
-          {activeZone && (
-            <>
-              {" "}—{" "}
-              <span className="font-bold text-foreground">{activeZone.name}</span>
-              : {lang === "vi" ? "Trống" : "Free"}{" "}
-              <span className="font-bold text-foreground">
-                {activeZone.free}/{activeZone.total} {lang === "vi" ? "bàn" : "tables"}
-              </span>
-            </>
-          )}
-        </p>
-
-        {/* Lọc bàn có hóa đơn (kiểu iPOS) — không áp dụng cho đơn mang về.
-            Nhãn hiện ở MỌI cỡ màn: trước đây ẩn trên điện thoại nên chỉ còn cái
-            công tắc trơ trọi, không ai đoán được nó làm gì. */}
-        {!isTakeawayTab && (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={withBillOnly}
-            onClick={() => setWithBillOnly((v) => !v)}
-            className={cn(
-              "flex h-9 shrink-0 items-center gap-2 rounded-lg border px-2.5 text-xs font-medium transition-colors",
-              withBillOnly
-                ? "border-primary bg-primary/10 text-accent-text"
-                : "bg-background text-muted-foreground hover:bg-muted"
-            )}
-          >
-            <span
-              className={cn(
-                "relative inline-flex h-5 w-9 rounded-full border-2 border-transparent transition-colors",
-                withBillOnly ? "bg-primary" : "bg-muted-foreground/30"
-              )}
-            >
-              <span
-                className={cn(
-                  "pointer-events-none block h-4 w-4 rounded-full bg-white shadow transition-transform",
-                  withBillOnly ? "translate-x-4" : "translate-x-0"
-                )}
-              />
-            </span>
-            <span className="whitespace-nowrap">
-              {lang === "vi" ? "Có hóa đơn" : "With bill"}
-            </span>
-          </button>
-        )}
-        </div>
-      )}
-
       {/* Nói thẳng vì sao thiếu nút, thay vì để quản lý đi tìm nút đã bị ẩn. */}
       {!canOperate && (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
+        <p className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
           {lang === "vi"
             ? "Chế độ chỉ xem — thao tác bán hàng (mở bàn, thanh toán, hủy, gộp/tách) phải dùng tài khoản chi nhánh đăng nhập tại quầy."
             : "View only — sales actions must be done from the branch account at the counter."}
@@ -485,6 +474,7 @@ export default function TablesPage() {
                   className="h-10 gap-1.5 px-4 text-sm font-semibold"
                 >
                   {zone.name}
+                  {/* Số bàn TRỐNG/tổng của khu — nhìn là biết nên xếp khách vào đâu */}
                   <span className="text-xs font-medium tabular-nums opacity-70">
                     {zone.free}/{zone.total}
                   </span>
@@ -496,113 +486,146 @@ export default function TablesPage() {
           <div className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-background to-transparent" />
         </div>
 
-        {/* Space info card */}
-        {activeTab !== "all" && activeTab !== "unassigned" && !isTakeawayTab && (() => {
-          const currentSpace = spaces.find((s: any) => s.id === activeTab);
-          if (!currentSpace) return null;
-          return (
-            /* canManage={false}: sửa/xoá khu đã chuyển sang Cài đặt → Sơ đồ bàn. */
-            <SpaceInfoCard
-              space={currentSpace}
-              tableCount={filteredTables.length}
-              canManage={false}
-              onEdit={() => {}}
-              onDelete={() => {}}
-            />
-          );
-        })()}
+        {/* Lọc theo trạng thái trong khu đang đứng (không áp cho Mang về).
+            Thay công tắc "Có hóa đơn" cũ (= "Đang dùng") và thêm "CHƯA IN" để
+            gom ngay những bàn mất phiếu đặt món. */}
+        {!isTakeawayTab && !isLoading && (
+          <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={lang === "vi" ? "Lọc bàn" : "Filter tables"}>
+            {([
+              ["all", lang === "vi" ? "Tất cả" : "All"],
+              ["busy", lang === "vi" ? "Đang dùng" : "In use"],
+              ["free", lang === "vi" ? "Trống" : "Free"],
+              ["unprinted", lang === "vi" ? "CHƯA IN" : "NOT PRINTED"],
+            ] as const).map(([key, label]) => {
+              const on = statusFilter === key;
+              const alarm = key === "unprinted" && filterCounts.unprinted > 0;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setStatusFilter(key)}
+                  className={cn(
+                    "inline-flex h-11 items-center gap-1.5 rounded-full border-[1.5px] px-3.5 text-sm font-semibold transition-colors",
+                    on
+                      ? alarm
+                        ? "border-destructive bg-destructive text-destructive-foreground"
+                        : "border-primary bg-primary/10 text-accent-text"
+                      : alarm
+                      ? "border-destructive/60 text-destructive hover:bg-destructive/10"
+                      : "border-border text-muted-foreground hover:bg-muted"
+                  )}
+                >
+                  {key === "unprinted" && <Printer className="h-4 w-4" />}
+                  {label}
+                  <span className="tabular-nums opacity-80">{filterCounts[key]}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Mang về — khu riêng, thay chỗ lưới bàn khi đang đứng ở tab này */}
         {isTakeawayTab ? (
-          <div className="mt-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">
-                {takeawayList.length === 0
-                  ? lang === "vi"
-                    ? "Chưa có đơn mang về đang mở."
-                    : "No open takeaway orders."
-                  : lang === "vi"
-                  ? `${takeawayList.length} đơn đang mở`
-                  : `${takeawayList.length} open`}
-              </p>
-              {canOperate && (
-                <Button size="sm" onClick={() => router.push("/pos?takeout=1")}>
-                  <Plus className="h-4 w-4 mr-1" />
-                  {lang === "vi" ? "Đơn mang về" : "New takeaway"}
-                </Button>
-              )}
-            </div>
-
-            {takeawayList.length > 0 && (
-              <div className="grid auto-rows-fr gap-3 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                {takeawayList.map((o) => (
-                  <div key={o.id} className="rounded-2xl p-4 flex flex-col gap-2 bg-card border">
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="inline-flex min-w-0 items-center gap-1 text-xs font-semibold text-accent-text">
-                        <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
-                        #{o.order_number}
-                      </span>
-                      {/* Đồng hồ đặt dưới số tiền, canh phải — đúng chỗ thẻ bàn đang
-                          để. Với đơn mang về con số này còn đáng giá hơn ở bàn: đơn
-                          nằm đó tới khi thu tiền, treo lâu là dấu hiệu có chuyện. */}
-                      <div className="flex shrink-0 flex-col items-end gap-0.5">
-                        <span className="text-sm font-bold text-accent-text tabular-nums">
-                          {formatCurrency(o.total)}
-                        </span>
+          <div className="mt-4">
+            {takeawayList.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 rounded-2xl border-[1.5px] border-dashed px-4 py-10 text-center">
+                <p className="text-sm text-muted-foreground">
+                  {lang === "vi" ? "Chưa có đơn mang về đang mở." : "No open takeaway orders."}
+                </p>
+                {canOperate && (
+                  <Button variant="outline" onClick={() => router.push("/pos?takeout=1")}>
+                    <Plus className="h-4 w-4 mr-1" />
+                    {lang === "vi" ? "Đơn mang về" : "New takeaway"}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className={CARD_GRID}>
+                {takeawayList.map((o) => {
+                  const overnight = !!o.created_at && isFromEarlierDay(o.created_at, takeawayNow);
+                  const tone = overnight ? "alert" : "busy";
+                  return (
+                    <div
+                      key={o.id}
+                      className={cn(
+                        "relative flex select-none flex-col gap-2 overflow-hidden rounded-2xl border-[1.5px] p-3 pl-3.5",
+                        CARD_TONE[tone].card
+                      )}
+                    >
+                      <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1.5", CARD_TONE[tone].bar)} />
+                      <div className="-mr-1.5 -mt-1.5 flex items-start justify-between gap-1">
+                        <p className="min-w-0 pt-1.5 leading-none">
+                          <span className="text-[1.5rem] font-black tracking-tight tabular-nums">#{o.order_number}</span>
+                        </p>
+                        {canOperate && (
+                          <ActionsMenu
+                            label={t("common.actions")}
+                            items={[{
+                              key: "void",
+                              label: lang === "vi" ? "Hủy đơn mang về" : "Void takeaway",
+                              icon: XCircle,
+                              destructive: true,
+                              onSelect: () => setTakeawayVoid(o),
+                            }]}
+                          />
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <StatusPill tone={tone}>
+                          {overnight
+                            ? lang === "vi" ? "Từ hôm trước" : "Overnight"
+                            : lang === "vi" ? "Chưa thu" : "Unpaid"}
+                        </StatusPill>
+                        {/* Đơn mang về nằm đó tới khi thu tiền, treo lâu là dấu hiệu có chuyện */}
                         {o.created_at && (
-                          <span className="inline-flex items-center gap-1 text-xs font-bold tabular-nums text-muted-foreground">
-                            <Clock className="h-3.5 w-3.5" />
-                            {formatElapsed(o.created_at, takeawayNow)}
+                          <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+                            {lang === "vi" ? "Từ" : "Since"} {clockTime(o.created_at)} · {formatElapsed(o.created_at, takeawayNow)}
                           </span>
                         )}
                       </div>
-                    </div>
-                    <p className="text-xs font-medium truncate text-muted-foreground">
-                      {o.customer_name || (lang === "vi" ? "Khách lẻ" : "Walk-in")}
-                    </p>
-                    {o.itemSummary && (
-                      <p className="text-[11px] text-muted-foreground line-clamp-2 italic">
-                        {o.itemSummary}
+                      <p className="truncate text-xs font-semibold text-foreground/80">
+                        {o.customer_name || (lang === "vi" ? "Khách lẻ" : "Walk-in")}
                       </p>
-                    )}
-                    {canOperate ? (
-                      <div className="mt-auto space-y-2 pt-1">
-                        {/* Khách quay lại mua thêm: cộng vào ĐÚNG đơn này, giữ nguyên
-                            số phiếu, thay vì phải mở một đơn mang về thứ hai. */}
-                        <button
-                          type="button"
-                          onClick={() => router.push(`/pos?takeout=1&addToOrderId=${o.id}`)}
-                          className="h-11 w-full rounded-lg border border-primary/40 px-3 text-sm font-semibold text-accent-text transition-colors hover:bg-primary/10"
-                        >
-                          + {lang === "vi" ? "Thêm món" : "Add items"}
-                        </button>
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setTakeawayVoid(o)}
-                            className="h-11 shrink-0 text-sm font-semibold px-3 rounded-lg border border-destructive/40 text-destructive hover:bg-destructive/10 transition-colors"
-                          >
-                            {lang === "vi" ? "Hủy" : "Void"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              perfStart("mo-thanh-toan");
-                              setTakeawayPay(o);
-                            }}
-                            className="h-11 flex-1 text-sm font-bold px-3 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
-                          >
-                            {lang === "vi" ? "Thanh toán" : "Pay"}
-                          </button>
-                        </div>
+                      {o.itemSummary && (
+                        <p className="text-xs leading-relaxed text-foreground/70 line-clamp-2">{o.itemSummary}</p>
+                      )}
+                      <div className="mt-auto space-y-2">
+                        <p className="text-lg font-extrabold leading-tight tabular-nums sm:text-xl">{formatCurrency(o.total)}</p>
+                        {canOperate ? (
+                          // flex-wrap: khung rộng thì 2 nút nằm ngang, thẻ hẹp (điện thoại)
+                          // thì tự xuống 2 hàng — không nút nào bị bóp dưới 44px.
+                          <div className="flex flex-wrap gap-2">
+                            {/* Khách quay lại mua thêm: cộng vào ĐÚNG đơn này, giữ nguyên
+                                số phiếu, thay vì phải mở một đơn mang về thứ hai. */}
+                            <button
+                              type="button"
+                              onClick={() => router.push(`/pos?takeout=1&addToOrderId=${o.id}`)}
+                              className="inline-flex h-11 flex-1 basis-[6.5rem] items-center justify-center gap-1 rounded-xl border-[1.5px] border-primary/50 px-3 text-sm font-bold text-accent-text transition-colors hover:bg-primary/10"
+                            >
+                              <Plus className="h-4 w-4" />
+                              {lang === "vi" ? "Thêm món" : "Add items"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                perfStart("mo-thanh-toan");
+                                setTakeawayPay(o);
+                              }}
+                              className="h-11 flex-1 basis-[6.5rem] rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90"
+                            >
+                              {lang === "vi" ? "Thu tiền" : "Take payment"}
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-xs italic text-muted-foreground">
+                            {lang === "vi" ? "Chế độ chỉ xem" : "View only"}
+                          </p>
+                        )}
                       </div>
-                    ) : (
-                      <p className="mt-auto pt-1 text-[11px] italic text-muted-foreground">
-                        {lang === "vi" ? "Chế độ chỉ xem" : "View only"}
-                      </p>
-                    )}
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -614,8 +637,13 @@ export default function TablesPage() {
           </div>
         ) : (
           <GridView
-            tables={filteredTables}
+            sections={sections}
             isLoading={isLoading}
+            emptyText={
+              statusFilter === "unprinted"
+                ? lang === "vi" ? "Không có bàn nào mất phiếu." : "No table is missing a ticket."
+                : lang === "vi" ? "Không có bàn nào ở mục này." : "No tables here."
+            }
             canManage={canManageTables}
             canOperate={canOperate}
             statusChangePending={updateTableStatus.isPending}

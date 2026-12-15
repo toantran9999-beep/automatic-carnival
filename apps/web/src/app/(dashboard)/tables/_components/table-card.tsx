@@ -1,22 +1,19 @@
 "use client";
 
 import {
-  Select,
-  SelectTrigger,
-  SelectContent,
-  SelectItem,
-  SelectValue,
-} from "@restai/ui/components/select";
-import {
   Trash2,
   History,
-  Circle,
   ArrowRightLeft,
-  Clock,
   Printer,
-  PrinterCheck,
+  XCircle,
+  CircleCheck,
+  CalendarClock,
+  Wrench,
+  Users,
   Loader2,
+  Plus,
 } from "lucide-react";
+import type { ElementType, ReactNode } from "react";
 import { ActionsMenu, type ActionItem } from "@/components/actions-menu";
 import { cn, formatCurrency, formatElapsed } from "@/lib/utils";
 import { useTranslation } from "@/stores/lang-store";
@@ -57,45 +54,50 @@ function isDefaultCustomerName(name?: string | null): boolean {
   return DEFAULT_CUSTOMER_NAMES.includes(name.trim().toLowerCase());
 }
 
-const STATUS_METADATA: Record<
-  string,
-  {
-    bg: string;
-    text: string;
-    number: string;
-    actionTarget?: string;
-    actionBg: string;
-  }
-> = {
-  available: {
-    // Bàn trống = nền trung tính/trắng, lùi lại cho bàn có khách nổi lên
-    bg: "bg-card border border-border dark:bg-card",
-    text: "text-muted-foreground",
-    number: "text-foreground/70 dark:text-foreground/70",
-    actionTarget: "occupied",
-    actionBg: "bg-blue-600 hover:bg-blue-700 text-white",
-  },
-  occupied: {
-    // Bàn có khách = tô xanh đậm + viền dày 2px + đổ bóng để nổi bật hẳn so với bàn trống
-    bg: "bg-blue-200/80 border-2 border-blue-500 shadow-sm dark:bg-blue-900/60 dark:border-blue-400",
-    text: "text-blue-800 dark:text-blue-200",
-    number: "text-blue-900 dark:text-blue-50",
-    actionTarget: "available",
-    actionBg: "bg-emerald-600 hover:bg-emerald-700 text-white",
-  },
-  reserved: {
-    bg: "bg-amber-100 border border-amber-300 dark:bg-amber-900/40 dark:border-amber-700",
-    text: "text-amber-700 dark:text-amber-300",
-    number: "text-amber-900 dark:text-amber-100",
-    actionBg: "",
-  },
-  maintenance: {
-    bg: "bg-red-50 border border-red-200 dark:bg-red-950/30 dark:border-red-800/50",
-    text: "text-red-700 dark:text-red-300",
-    number: "text-red-900 dark:text-red-100",
-    actionBg: "",
-  },
+/** Giờ:phút theo giờ máy (máy quầy đặt giờ VN). */
+export function clockTime(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+type Tone = "free" | "busy" | "alert" | "reserved" | "off";
+
+/**
+ * Khung thẻ dùng chung cho thẻ bàn và thẻ đơn mang về.
+ *
+ * Trạng thái đọc được bằng 3 đường cùng lúc — kiểu viền, vạch màu bên trái và
+ * NHÃN CHỮ — để người mù màu hay màn quầy bị chói vẫn phân biệt được:
+ *   trống = viền đứt, không nền · có khách = viền liền + vạch màu nhấn ·
+ *   CHƯA IN = viền + vạch đỏ.
+ */
+export const CARD_TONE: Record<Tone, { card: string; bar?: string }> = {
+  free: { card: "border-dashed border-border bg-transparent" },
+  busy: { card: "border-primary/45 bg-primary/[0.07]", bar: "bg-primary" },
+  alert: { card: "border-destructive/60 bg-destructive/[0.07]", bar: "bg-destructive" },
+  reserved: { card: "border-amber-500/50 bg-amber-500/[0.08]", bar: "bg-amber-500" },
+  off: { card: "border-border bg-muted/50" },
 };
+
+export const PILL_TONE: Record<Tone, string> = {
+  free: "bg-muted text-muted-foreground",
+  busy: "bg-primary/15 text-accent-text",
+  alert: "bg-destructive text-destructive-foreground",
+  reserved: "bg-amber-500/20 text-amber-900 dark:text-amber-200",
+  off: "bg-muted text-muted-foreground",
+};
+
+export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold leading-5",
+        PILL_TONE[tone],
+      )}
+    >
+      {children}
+    </span>
+  );
+}
 
 export function TableCard({
   table,
@@ -114,41 +116,79 @@ export function TableCard({
   onReprint,
 }: TableCardProps) {
   const { t, lang } = useTranslation();
-  const meta = STATUS_METADATA[table.status] || STATUS_METADATA.available;
+  const vi = lang === "vi";
+  const session = table.activeSession;
 
-  const statusLabel = t(`tables.${table.status === "available" ? "free" : table.status}`);
+  // 'missing' = chưa có tờ phiếu nào ra giấy · 'partial' = ra thiếu tờ.
+  // Máy chủ chỉ báo sau khi đơn đã quá 45 giây, nên đây không phải cảnh báo hớt hải.
+  const printIssue: "none" | "missing" | "partial" = session?.printIssue ?? "none";
 
-  const actionLabel =
-    meta.actionTarget === "occupied"
-      ? t("tables.occupy")
-      : meta.actionTarget === "available"
-      ? t("tables.freeTable")
-      : "";
+  // Một nhãn duy nhất cho thẻ. Mất phiếu đứng trên mọi thứ: khách đang ngồi chờ
+  // ly nước không ai pha — trước khi có nhãn này chỉ biết khi khách hỏi.
+  const tone: Tone =
+    printIssue !== "none"
+      ? "alert"
+      : session || table.status === "occupied"
+      ? "busy"
+      : table.status === "reserved"
+      ? "reserved"
+      : table.status === "maintenance"
+      ? "off"
+      : "free";
 
-  const statusOptions = [
-    { value: "available", label: t("tables.free") },
-    { value: "occupied", label: t("tables.occupied") },
-    { value: "reserved", label: t("tables.reserved") },
-    { value: "maintenance", label: t("tables.maintenance") },
-  ];
+  const label =
+    printIssue === "missing"
+      ? vi ? "CHƯA IN" : "NOT PRINTED"
+      : printIssue === "partial"
+      ? vi ? "IN THIẾU" : "PARTIAL"
+      : t(`tables.${table.status === "available" ? "free" : table.status}`);
 
-  // Chỉ giữ đúng những mục thao tác được — thứ tự theo tần suất dùng trong ca.
+  const statusIcon: Record<string, ElementType> = {
+    available: CircleCheck,
+    occupied: Users,
+    reserved: CalendarClock,
+    maintenance: Wrench,
+  };
+
+  // Thứ tự theo tần suất dùng trong ca; mục nguy hiểm dồn xuống cuối (menu tự kẻ vạch).
   const actions: ActionItem[] = [
     { key: "history", label: t("tables.history"), icon: History, onSelect: () => onHistory(table) },
-    ...(table.activeSession && onOperations && canOperate
+    ...(session && onOperations && canOperate
       ? [{
           key: "ops",
-          label: lang === "vi" ? "Chuyển / gộp / tách bàn" : "Move / merge / split",
+          label: vi ? "Chuyển · gộp · tách" : "Move · merge · split",
           icon: ArrowRightLeft,
           onSelect: () => onOperations(table),
         }]
       : []),
-    ...(table.activeSession && onReprint && canOperate
+    ...(session && onReprint && canOperate
       ? [{
           key: "reprint",
-          label: lang === "vi" ? "In lại phiếu đặt món" : "Reprint order ticket",
+          label: vi ? "In lại phiếu đặt món" : "Reprint order ticket",
           icon: Printer,
           onSelect: () => onReprint(table),
+        }]
+      : []),
+    // Bàn KHÔNG có đơn mới được đổi trạng thái thô. Bàn có đơn chỉ đóng bằng thu
+    // tiền hoặc Hủy bàn (có log) — để khỏi bỏ rơi đơn chưa thu.
+    ...(!session && canOperate
+      ? (["available", "reserved", "maintenance", "occupied"] as const)
+          .filter((s) => s !== table.status)
+          .map((s) => ({
+            key: `status-${s}`,
+            label: `${vi ? "Đánh dấu" : "Mark"}: ${t(`tables.${s === "available" ? "free" : s}`)}`,
+            icon: statusIcon[s],
+            disabled: statusChangePending,
+            onSelect: () => onStatusChange(table.id, s),
+          }))
+      : []),
+    ...(session && onVoid && canOperate
+      ? [{
+          key: "void",
+          label: vi ? "Hủy bàn" : "Void table",
+          icon: XCircle,
+          destructive: true,
+          onSelect: () => onVoid(table),
         }]
       : []),
     ...(canManage
@@ -156,144 +196,107 @@ export function TableCard({
       : []),
   ];
 
-  // 'missing' = chưa có tờ phiếu nào ra giấy · 'partial' = ra thiếu tờ.
-  // Máy chủ chỉ báo sau khi đơn đã quá 45 giây, nên đây không phải cảnh báo hớt hải.
-  const printIssue: "none" | "missing" | "partial" = table.activeSession?.printIssue ?? "none";
+  const bar = CARD_TONE[tone].bar;
 
   return (
     <div
       onClick={() => canOperate && onCardClick?.(table)}
       className={cn(
-        // min-h: sàn tối thiểu đặt xấp xỉ chiều cao thẻ lúc CÓ khách, để khu chưa mở bàn
-        // nào vẫn cao gần bằng lúc có khách — không có nó thì mở bàn đầu tiên là cả lưới
-        // nhảy lên một nhịp. Điện thoại thấp hơn vì dòng chi tiết món bị ẩn (hidden sm:block).
-        "rounded-2xl p-3 sm:p-4 min-h-[15rem] sm:min-h-[18rem] flex flex-col gap-2.5 sm:gap-3 transition-shadow duration-200 hover:shadow-lg select-none",
-        canOperate ? "cursor-pointer" : "cursor-default",
-        meta.bg
+        // min-h: xấp xỉ chiều cao thẻ lúc CÓ khách, để khu chưa mở bàn nào vẫn cao gần
+        // bằng lúc có khách — không có nó thì mở bàn đầu tiên là cả lưới nhảy một nhịp.
+        // Điện thoại thấp hơn vì dòng tên món bị ẩn (hidden sm:block).
+        "relative flex min-h-[11.5rem] select-none flex-col gap-2 overflow-hidden rounded-2xl border-[1.5px] p-3 pl-3.5 transition-colors sm:min-h-[13.5rem]",
+        canOperate ? "cursor-pointer hover:border-accent-text/60" : "cursor-default",
+        CARD_TONE[tone].card,
       )}
     >
-      {/* Header: number + status */}
-      <div className="flex items-center justify-between gap-2">
-        <p className={cn("text-3xl sm:text-[2.5rem] font-black leading-none tracking-tight tabular-nums", meta.number)}>
-          {table.number}
-        </p>
-        <div className="flex flex-col items-end gap-1">
-          {printIssue !== "none" && (
-            // ⚠️ Thứ này phải ĐẬP VÀO MẮT: mất phiếu là khách ngồi chờ ly nước
-            // không ai pha. Trước khi có nó, chỉ biết khi khách hỏi.
-            <span className="inline-flex items-center gap-1 rounded-full bg-destructive px-2 py-0.5 text-[11px] font-bold text-destructive-foreground">
-              <PrinterCheck className="h-3 w-3" />
-              {printIssue === "missing"
-                ? lang === "vi" ? "CHƯA IN" : "NOT PRINTED"
-                : lang === "vi" ? "IN THIẾU" : "PARTIAL"}
-            </span>
-          )}
-          <span className={cn("text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/60 dark:bg-white/10", meta.text)}>
-            {statusLabel}
+      {bar && <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1.5", bar)} />}
+
+      {/* Tên bàn + ⋮ */}
+      <div className="-mr-1.5 -mt-1.5 flex items-start justify-between gap-1">
+        <p className="min-w-0 pt-1.5 leading-none">
+          <span className="text-sm font-semibold text-muted-foreground">{vi ? "Bàn" : "Table"} </span>
+          <span className="text-[1.75rem] font-black tracking-tight tabular-nums text-foreground">
+            {table.number}
           </span>
-          {/* Thời gian ngồi (kiểu iPOS: 54p, 1h26p) */}
-          {table.activeSession?.startedAt && (
-            <span className={cn("inline-flex items-center gap-1 text-xs font-bold tabular-nums", meta.text)}>
-              <Clock className="h-3.5 w-3.5" />
-              {formatElapsed(table.activeSession.startedAt, now ?? Date.now())}
-            </span>
-          )}
+        </p>
+        <div onClick={(e) => e.stopPropagation()}>
+          <ActionsMenu label={t("common.actions")} items={actions} />
         </div>
       </div>
 
-      {/* Active Session Info — tiền TO rõ + danh sách món.
-          Sức chứa bàn đã bỏ: thông tin tĩnh, không giúp gì lúc chạy bàn. */}
-      {table.activeSession && (
-        <div className="mt-1 p-2 rounded-lg bg-background/60 dark:bg-background/25 border space-y-1 animate-in fade-in duration-200">
+      {/* Trạng thái + thời gian ngồi (kiểu "Từ 14:05 · 54p") */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <StatusPill tone={tone}>
+          {tone === "alert" && <Printer className="h-3 w-3" />}
+          {label}
+        </StatusPill>
+        {session?.startedAt && (
+          <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+            {vi ? "Từ" : "Since"} {clockTime(session.startedAt)} · {formatElapsed(session.startedAt, now ?? Date.now())}
+          </span>
+        )}
+      </div>
+
+      {session && (
+        <div className="min-w-0 space-y-0.5 animate-in fade-in duration-200">
           {/* Chỉ hiện khi nhân viên GÕ TÊN THẬT. Tên mặc định ("Khách POS") là rác
               màn hình — nhưng xoá thẳng cả dòng thì mất luôn ghi chú thật kiểu
               "Anh Hùng hẹn 3h", mà đó đúng là chỗ để nhận ra khách. */}
-          {!isDefaultCustomerName(table.activeSession.customerName) && (
-            <span className="block min-w-0 truncate text-xs font-semibold text-foreground/75">
-              {table.activeSession.customerName}
-            </span>
+          {!isDefaultCustomerName(session.customerName) && (
+            <p className="truncate text-xs font-semibold text-foreground/80">{session.customerName}</p>
           )}
-          <span className="block text-lg font-bold text-accent-text tabular-nums leading-tight">
-            {formatCurrency(table.activeSession.total)}
-          </span>
-          {table.activeSession.itemSummary && (
-            <span className="hidden sm:block border-t pt-1 mt-1">
-              {/* ⚠️ KHÔNG dùng text-muted-foreground: đó là màu chữ phụ tính cho nền
-                  trắng, đặt lên thẻ bàn có khách (nền xanh đậm) là chìm hẳn. */}
-              <span className="line-clamp-2 text-xs leading-relaxed text-foreground/75">
-                {table.activeSession.itemSummary}
-              </span>
-            </span>
+          {session.itemSummary && (
+            // ⚠️ Bọc 2 lớp: `hidden` và `line-clamp-2` cùng đặt `display`, để chung
+            // một thẻ thì lớp nào thắng là tuỳ thứ tự CSS sinh ra.
+            <div className="hidden sm:block">
+              <p className="text-xs leading-relaxed text-foreground/70 line-clamp-2">{session.itemSummary}</p>
+            </div>
           )}
         </div>
       )}
 
-      {/* Thao tác phụ — gom vào một nút ⋮.
-          ⚠️ Trước đây là hàng tối đa 5 nút icon trần 28×28. Thẻ bàn ở 1280px chỉ
-          rộng ~166px sau khi trừ đệm, nên KHÔNG có cách nào nhồi 5 vùng bấm đủ
-          chuẩn 44px (=220px) vào đó — phóng to là tràn, giữ nguyên là bấm trượt.
-          Gom lại thì vừa đủ to, vừa có chữ đi kèm thay cho icon trần đoán mò. */}
-      <div className="flex items-center justify-end -mr-1 -my-1 mt-auto" onClick={(e) => e.stopPropagation()}>
-        <ActionsMenu label={t("common.actions")} items={actions} triggerClassName="text-foreground/70 hover:bg-white/60 dark:hover:bg-white/10" />
-      </div>
-
-      {/* Primary actions: theo trạng thái đơn.
-          Quản lý/admin (canOperate=false) không thấy hàng này — thông tin bàn và
-          tiền vẫn hiện đầy đủ ở trên, chỉ là không đụng vào được. */}
-      {!canOperate ? (
-        <p className="mt-auto text-[11px] italic text-muted-foreground">
-          {lang === "vi" ? "Chế độ chỉ xem" : "View only"}
-        </p>
-      ) : table.activeSession ? (
-        /* Bàn đang có đơn → chỉ đóng bằng Thanh toán hoặc Hủy (có log). KHÔNG đổi status thô để khỏi bỏ rơi đơn. */
-        <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onClick={() => onVoid?.(table)}
-            className="h-11 shrink-0 text-sm font-semibold px-3 rounded-lg border border-destructive/40 text-destructive hover:bg-destructive/10 transition-colors"
-          >
-            {lang === "vi" ? "Hủy bàn" : "Void"}
-          </button>
+      {/* Chân thẻ */}
+      <div className="mt-auto space-y-2" onClick={(e) => e.stopPropagation()}>
+        {session && (
+          <p className="text-lg font-extrabold leading-tight tabular-nums sm:text-xl text-foreground">
+            {formatCurrency(session.total)}
+          </p>
+        )}
+        {!canOperate ? (
+          <p className="text-xs italic text-muted-foreground">{vi ? "Chế độ chỉ xem" : "View only"}</p>
+        ) : session ? (
           <button
             type="button"
             onClick={() => onPay?.(table)}
             disabled={paying}
-            className="h-11 flex-1 inline-flex items-center justify-center gap-1.5 text-sm font-bold px-3 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-70"
+            className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-70"
           >
             {paying && <Loader2 className="h-4 w-4 animate-spin" />}
-            {/* Không lặp lại số tiền: nó đã nằm to rõ màu vàng ở khối giữa thẻ —
-                chỗ đọc được từ xa khi lướt cả dãy bàn. */}
-            {lang === "vi" ? "Thanh toán" : "Pay"}
+            {vi ? "Thu tiền" : "Take payment"}
           </button>
-        </div>
-      ) : (
-        <div className="flex gap-2 items-center" onClick={(e) => e.stopPropagation()}>
-          {table.status === "available" && (
-            <button
-              type="button"
-              onClick={() => onCardClick?.(table)}
-              className="h-11 flex-1 text-sm font-bold px-3 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
-            >
-              {lang === "vi" ? "Mở bàn" : "Open"}
-            </button>
-          )}
-          <Select value={table.status} onValueChange={(v) => onStatusChange(table.id, v)}>
-            <SelectTrigger className="h-11 w-auto text-sm bg-white/50 dark:bg-white/5 border-0 shadow-none">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {statusOptions.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  <span className="flex items-center gap-2">
-                    <Circle className={cn("h-2 w-2 fill-current", STATUS_METADATA[opt.value]?.text)} />
-                    {opt.label}
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
+        ) : table.status === "available" ? (
+          <button
+            type="button"
+            onClick={() => onCardClick?.(table)}
+            className="inline-flex h-11 w-full items-center justify-center gap-1 rounded-xl border-[1.5px] border-primary/50 px-3 text-sm font-bold text-accent-text transition-colors hover:bg-primary/10"
+          >
+            <Plus className="h-4 w-4" />
+            {vi ? "Mở bàn" : "Open table"}
+          </button>
+        ) : (
+          // Đặt trước / bảo trì / "đang dùng" mà không có đơn: một chạm là trả bàn về trống.
+          <button
+            type="button"
+            onClick={() => onStatusChange(table.id, "available")}
+            disabled={statusChangePending}
+            className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border bg-background/60 px-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-60"
+          >
+            <CircleCheck className="h-4 w-4" />
+            {vi ? "Đánh dấu trống" : "Mark free"}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

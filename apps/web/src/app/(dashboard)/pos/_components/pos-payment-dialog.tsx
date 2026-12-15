@@ -1,5 +1,7 @@
 "use client";
 
+import { useUiFallback } from "@/lib/ui-fallback";
+import { PosPaymentDialog as PosPaymentDialogLegacy } from "./_legacy/pos-payment-dialog";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { WsMessage } from "@restai/types";
@@ -43,7 +45,7 @@ interface PosPaymentDialogProps {
   onSuccess: () => void;
 }
 
-export function PosPaymentDialog({
+function PosPaymentDialogNew({
   open,
   onOpenChange,
   orderId,
@@ -407,10 +409,12 @@ export function PosPaymentDialog({
             ? "Đang chờ chuyển khoản"
             : "";
 
+  // ⚠️ Thứ tự GIỮ NHƯ BẢN CŨ (Tiền mặt / Thẻ / Chuyển khoản): thu ngân bấm theo vị
+  // trí. Đảo Thẻ ↔ Chuyển khoản là ô thứ 2 thành luồng QR → trạm in thừa phiếu QR.
   const methods = [
     { id: "cash", label: t("payments.cash"), icon: Banknote },
-    { id: "transfer", label: t("payments.transfer"), icon: Landmark },
     { id: "card", label: t("payments.card"), icon: CreditCard },
+    { id: "transfer", label: t("payments.transfer"), icon: Landmark },
     ...(momoEnabled ? [{ id: "momo", label: "MoMo", icon: Wallet }] : []),
   ];
 
@@ -743,4 +747,12 @@ export function PosPaymentDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * Công tắc dự phòng (lib/ui-fallback.ts): máy bật "Bán hàng kiểu cũ" thì dùng
+ * bản trước Đợt 2 — cùng props. Xoá khi Đợt 2 chạy ổn.
+ */
+export function PosPaymentDialog(props: Parameters<typeof PosPaymentDialogNew>[0]) {
+  return useUiFallback("pos") ? <PosPaymentDialogLegacy {...props} /> : <PosPaymentDialogNew {...props} />;
 }

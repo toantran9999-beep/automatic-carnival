@@ -10,6 +10,8 @@ import { Button } from "@restai/ui/components/button";
 import { cn } from "@/lib/utils";
 import { useThemeStore, ACCENTS } from "@/stores/theme-store";
 import { useTranslation } from "@/stores/lang-store";
+import { Switch } from "@restai/ui/components/switch";
+import { useUiFallback, setUiFallback } from "@/lib/ui-fallback";
 
 /** Trắng hay mực trên nền `hex` — cùng quy tắc với `--accent-ink` (lib/accent-tokens.ts). */
 function inkOn(hex: string): string {
@@ -31,6 +33,8 @@ export function ThemeSwitcher() {
   const setAccent = useThemeStore((s) => s.setAccent);
   const { lang, setLang } = useTranslation();
   const vi = lang === "vi";
+  const oldPos = useUiFallback("pos");
+  const oldTables = useUiFallback("tables");
 
   return (
     <Popover>
@@ -126,6 +130,37 @@ export function ThemeSwitcher() {
               English
             </Button>
           </div>
+        </div>
+
+        {/* Dự phòng Đợt 2 (lib/ui-fallback.ts) — TẠM, xoá khi Đợt 2 chạy ổn.
+            Giao diện mới vướng giữa giờ bán thì gạt về bản cũ ngay trên máy này,
+            không phải chờ deploy 22h. Tô vàng khi đang bật để ai nhìn cũng biết. */}
+        <div className="space-y-1 border-t pt-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            {vi ? "Dự phòng · giao diện cũ (máy này)" : "Fallback · old screens (this device)"}
+          </p>
+          {([
+            ["pos", oldPos, vi ? "Bán hàng kiểu cũ" : "Old POS screen", vi ? "Tìm món, giỏ, tùy chọn, thu tiền" : "Search, cart, options, payment"],
+            ["tables", oldTables, vi ? "Bàn ăn kiểu cũ" : "Old tables screen", vi ? "Thẻ bàn, lọc, mang về" : "Table cards, filters, takeaway"],
+          ] as const).map(([area, on, title, hint]) => (
+            <label
+              key={area}
+              className={cn(
+                "flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg px-2",
+                on && "bg-amber-500/15",
+              )}
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">{title}</span>
+                <span className="block text-xs text-muted-foreground">{hint}</span>
+              </span>
+              <Switch
+                checked={on}
+                onCheckedChange={(v) => setUiFallback(area, v)}
+                aria-label={title}
+              />
+            </label>
+          ))}
         </div>
       </PopoverContent>
     </Popover>

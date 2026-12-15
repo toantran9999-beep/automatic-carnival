@@ -256,45 +256,46 @@ export function TableCard({
         </div>
       )}
 
-      {/* Chân thẻ */}
-      <div className="mt-auto space-y-2" onClick={(e) => e.stopPropagation()}>
+      {/* Chân thẻ. Số tiền nằm NGOÀI vùng chặn bấm: chạm vào tiền vẫn mở bàn như bản cũ;
+          chỉ hàng nút mới chặn lan (kẻo bấm Thu tiền lại nhảy sang màn Bán hàng). */}
+      <div className="mt-auto space-y-2">
         {session && (
-          <p className="text-lg font-extrabold leading-tight tabular-nums sm:text-xl text-foreground">
+          <p className="text-lg font-extrabold leading-tight tabular-nums text-foreground sm:text-xl">
             {formatCurrency(session.total)}
           </p>
         )}
         {!canOperate ? (
           <p className="text-xs italic text-muted-foreground">{vi ? "Chế độ chỉ xem" : "View only"}</p>
         ) : session ? (
-          <button
-            type="button"
-            onClick={() => onPay?.(table)}
-            disabled={paying}
-            className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-70"
-          >
-            {paying && <Loader2 className="h-4 w-4 animate-spin" />}
-            {vi ? "Thu tiền" : "Take payment"}
-          </button>
+          <div onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => onPay?.(table)}
+              disabled={paying}
+              className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-70"
+            >
+              {paying && <Loader2 className="h-4 w-4 animate-spin" />}
+              {vi ? "Thu tiền" : "Take payment"}
+            </button>
+          </div>
         ) : table.status === "available" ? (
-          <button
-            type="button"
-            onClick={() => onCardClick?.(table)}
-            className="inline-flex h-11 w-full items-center justify-center gap-1 rounded-xl border-[1.5px] border-primary/50 px-3 text-sm font-bold text-accent-text transition-colors hover:bg-primary/10"
-          >
-            <Plus className="h-4 w-4" />
-            {vi ? "Mở bàn" : "Open table"}
-          </button>
+          <div onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => onCardClick?.(table)}
+              className="inline-flex h-11 w-full items-center justify-center gap-1 rounded-xl border-[1.5px] border-primary/50 px-3 text-sm font-bold text-accent-text transition-colors hover:bg-primary/10"
+            >
+              <Plus className="h-4 w-4" />
+              {vi ? "Mở bàn" : "Open table"}
+            </button>
+          </div>
         ) : (
-          // Đặt trước / bảo trì / "đang dùng" mà không có đơn: một chạm là trả bàn về trống.
-          <button
-            type="button"
-            onClick={() => onStatusChange(table.id, "available")}
-            disabled={statusChangePending}
-            className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border bg-background/60 px-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-60"
-          >
-            <CircleCheck className="h-4 w-4" />
-            {vi ? "Đánh dấu trống" : "Mark free"}
-          </button>
+          // Đặt trước / bảo trì / "đang dùng" mà không có đơn: KHÔNG có nút một chạm
+          // trả về trống — bấm nhầm là mất chỗ khách đã đặt. Đổi qua ⋮ (2 lần bấm, như
+          // ô chọn trạng thái của bản cũ).
+          <p className="text-xs text-muted-foreground">
+            {vi ? "Đổi trạng thái: nút ⋮" : "Change status: ⋮ menu"}
+          </p>
         )}
       </div>
     </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { useUiFallback } from "@/lib/ui-fallback";
+import { ProductGrid as ProductGridLegacy } from "./_legacy/product-grid";
 import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { Search, Loader2, X, PencilLine, Flame } from "lucide-react";
@@ -46,7 +48,7 @@ function NoPhoto({ categoryName }: { categoryName?: string }) {
   );
 }
 
-export function ProductGrid({
+function ProductGridNew({
   categories,
   items,
   isLoading,
@@ -403,4 +405,12 @@ export function ProductGrid({
       </div>
     </div>
   );
+}
+
+/**
+ * Công tắc dự phòng (lib/ui-fallback.ts): máy bật "Bán hàng kiểu cũ" thì dùng
+ * bản trước Đợt 2 — cùng props. Xoá khi Đợt 2 chạy ổn.
+ */
+export function ProductGrid(props: Parameters<typeof ProductGridNew>[0]) {
+  return useUiFallback("pos") ? <ProductGridLegacy {...props} /> : <ProductGridNew {...props} />;
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { useUiFallback } from "@/lib/ui-fallback";
+import { ModifierDialog as ModifierDialogLegacy } from "./_legacy/modifier-dialog";
 import { Fragment, useState, useEffect } from "react";
 import { Button } from "@restai/ui/components/button";
 import {
@@ -52,7 +54,7 @@ export interface CartModifier {
 // ModifierDialog
 // ---------------------------------------------------------------------------
 
-export function ModifierDialog({
+function ModifierDialogNew({
   item,
   open,
   onClose,
@@ -466,4 +468,12 @@ export function ModifierDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * Công tắc dự phòng (lib/ui-fallback.ts): máy bật "Bán hàng kiểu cũ" thì dùng
+ * bản trước Đợt 2 — cùng props. Xoá khi Đợt 2 chạy ổn.
+ */
+export function ModifierDialog(props: Parameters<typeof ModifierDialogNew>[0]) {
+  return useUiFallback("pos") ? <ModifierDialogLegacy {...props} /> : <ModifierDialogNew {...props} />;
 }

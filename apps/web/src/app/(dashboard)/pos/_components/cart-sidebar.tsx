@@ -1,5 +1,7 @@
 "use client";
 
+import { useUiFallback } from "@/lib/ui-fallback";
+import { CartSidebar as CartSidebarLegacy } from "./_legacy/cart-sidebar";
 import { toThumbUrl } from "@/lib/image-thumb";
 import {
   ShoppingCart,
@@ -28,7 +30,7 @@ import type { PosCartItem } from "../page";
  * tiền đơn chưa trả) giữ NGUYÊN như bản trước — lõi tiền làm lại ở đợt riêng,
  * kèm đối chiếu từng xu.
  */
-export function CartSidebar({
+function CartSidebarNew({
   cart,
   orderType,
   customerName,
@@ -497,4 +499,12 @@ function SmallButton({
       <span className="truncate">{label}</span>
     </button>
   );
+}
+
+/**
+ * Công tắc dự phòng (lib/ui-fallback.ts): máy bật "Bán hàng kiểu cũ" thì dùng
+ * bản trước Đợt 2 — cùng props. Xoá khi Đợt 2 chạy ổn.
+ */
+export function CartSidebar(props: Parameters<typeof CartSidebarNew>[0]) {
+  return useUiFallback("pos") ? <CartSidebarLegacy {...props} /> : <CartSidebarNew {...props} />;
 }

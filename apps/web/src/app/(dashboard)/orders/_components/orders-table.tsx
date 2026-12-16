@@ -1,332 +1,173 @@
 "use client";
 
-import { Card, CardContent } from "@restai/ui/components/card";
-import { Badge } from "@restai/ui/components/badge";
+import { ChevronLeft, ChevronRight, ChevronRight as Chev } from "lucide-react";
 import { Button } from "@restai/ui/components/button";
-import { ChevronLeft, ChevronRight, ClipboardList, DollarSign, Printer } from "lucide-react";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
+import { vnToday } from "@/lib/vn-date";
+import type { OrderListRow } from "@/hooks/use-orders";
 import { useTranslation } from "@/stores/lang-store";
-
-const statusConfig: Record<string, { variant: "default" | "secondary" | "destructive" | "outline" }> = {
-  pending: { variant: "outline" },
-  confirmed: { variant: "secondary" },
-  preparing: { variant: "default" },
-  ready: { variant: "default" },
-  served: { variant: "secondary" },
-  completed: { variant: "secondary" },
-  cancelled: { variant: "destructive" },
-};
-
-const paymentStatusConfig: Record<string, { variant: "default" | "secondary" | "destructive" | "outline"; className?: string }> = {
-  paid: { variant: "default", className: "bg-green-600 hover:bg-green-600" },
-  partial: { variant: "default", className: "bg-amber-500 hover:bg-amber-500" },
-  unpaid: { variant: "outline" },
-};
-
-function Skeleton({ className }: { className?: string }) {
-  return <div className={`animate-pulse bg-muted rounded ${className ?? ""}`} />;
-}
-
-function InlineActionLoading({ label }: { label: string }) {
-  return (
-    <span className="inline-flex items-center gap-2">
-      <span className="h-1.5 w-6 rounded-full bg-current/35 animate-pulse" />
-      <span>{label}</span>
-    </span>
-  );
-}
-
-function getNextStatus(status: string): string | null {
-  const flow: Record<string, string> = {
-    pending: "confirmed",
-    confirmed: "preparing",
-    preparing: "ready",
-    ready: "served",
-    served: "completed",
-  };
-  return flow[status] || null;
-}
+import { OrderStatePill, PayPill, PrintPill, whereLabel } from "./order-badges";
 
 interface OrdersTableProps {
-  orders: any[];
+  orders: OrderListRow[];
   isLoading: boolean;
-  search: string;
+  /** Đang hiện danh sách CŨ trong lúc chờ kết quả bộ lọc mới → làm mờ. */
+  isStale: boolean;
   pagination: { page: number; limit: number; total: number; totalPages: number };
   page: number;
   onPageChange: (page: number) => void;
-  updateStatusPending: boolean;
-  updatingOrderId?: string | null;
-  updatingTargetStatus?: string | null;
-  activeChargeOrderId?: string | null;
-  onUpdateStatus: (id: string, status: string) => void;
-  onPrintReceipt: (order: any) => void;
-  /** In lại PHIẾU ĐẶT MÓN qua Trạm quầy (khác hóa đơn — hóa đơn in tại máy này). */
-  onReprintTicket?: (order: any) => void;
-  onCharge?: (order: any) => void;
-  /** Bấm vào dòng để xem chi tiết đơn (ai order, giờ order, món kèm tùy chọn). */
-  onRowClick?: (order: any) => void;
+  selectedId: string | null;
+  onSelect: (order: OrderListRow) => void;
+  /** Lời nhắn khi rỗng (có lọc hay không). */
+  emptyText: string;
+  onReset?: () => void;
 }
 
+/** Giờ VN: hôm nay → "08:12"; ngày khác → "15/12 08:12". */
+function whenText(iso: string): string {
+  const d = new Date(new Date(iso).getTime() + 7 * 3600_000); // dời sang giờ VN rồi đọc bằng getUTC*
+  const day = d.toISOString().slice(0, 10);
+  const hm = `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+  return day === vnToday() ? hm : `${d.getUTCDate()}/${d.getUTCMonth() + 1} ${hm}`;
+}
+
+/**
+ * Bảng đơn theo mẫu 02: bấm cả dòng để mở chi tiết (mọi nút thao tác nằm trong
+ * khung chi tiết — không còn nút In / Tính tiền rải trên từng dòng).
+ *
+ * ⚠️ Vì sao dời nút khỏi dòng: 20/09/2026 có người lướt ngược trang rồi chạm nhầm
+ * nút in lại phiếu trên đơn hôm trước — quầy nhả 2 tờ, loa đọc to. Nút làm ra GIẤY
+ * nay phải mở đơn ra trước mới bấm được.
+ *
+ * Bảng đo theo bề ngang KHUNG (`@container`): rộng thì đủ cột, hẹp thì mỗi đơn là
+ * một khối hai dòng — không cuộn ngang.
+ */
 export function OrdersTable({
   orders,
   isLoading,
-  search,
+  isStale,
   pagination,
   page,
   onPageChange,
-  updateStatusPending,
-  updatingOrderId,
-  updatingTargetStatus,
-  activeChargeOrderId,
-  onUpdateStatus,
-  onPrintReceipt,
-  onReprintTicket,
-  onCharge,
-  onRowClick,
+  selectedId,
+  onSelect,
+  emptyText,
+  onReset,
 }: OrdersTableProps) {
-  const { t } = useTranslation();
+  const { lang } = useTranslation();
+  const vi = lang === "vi";
+  const cols =
+    "@[56rem]:grid @[56rem]:grid-cols-[4.5rem_5.5rem_minmax(6rem,1fr)_6.5rem_7rem_minmax(0,10rem)_7.5rem_1.25rem] @[56rem]:items-center @[56rem]:gap-3";
 
-  const filteredOrders = orders.filter((order: any) => {
-    const orderNum = order.order_number || "";
-    const customer = order.customer_name || "";
-    const tableNum = order.table_number != null ? t("orders.tableNum").replace("{num}", String(order.table_number)) : "";
-    return (
-      orderNum.toLowerCase().includes(search.toLowerCase()) ||
-      customer.toLowerCase().includes(search.toLowerCase()) ||
-      tableNum.toLowerCase().includes(search.toLowerCase())
-    );
-  });
+  const from = pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.limit + 1;
+  const to = Math.min(pagination.total, pagination.page * pagination.limit);
 
   return (
-    <>
-      <Card>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b bg-muted/50">
-                  <th className="text-left p-3 text-sm font-medium text-muted-foreground">
-                    {t("orders.headerOrder")}
-                  </th>
-                  <th className="text-left p-3 text-sm font-medium text-muted-foreground">
-                    {t("orders.headerTable")}
-                  </th>
-                  <th className="text-left p-3 text-sm font-medium text-muted-foreground hidden sm:table-cell">
-                    {t("orders.headerCustomer")}
-                  </th>
-                  <th className="text-left p-3 text-sm font-medium text-muted-foreground">
-                    {t("common.status")}
-                  </th>
-                  <th className="text-left p-3 text-sm font-medium text-muted-foreground hidden sm:table-cell">
-                    {t("orders.headerPayment")}
-                  </th>
-                  <th className="text-left p-3 text-sm font-medium text-muted-foreground hidden md:table-cell">
-                    {t("orders.headerItems")}
-                  </th>
-                  <th className="text-right p-3 text-sm font-medium text-muted-foreground">
-                    {t("common.total")}
-                  </th>
-                  <th className="text-right p-3 text-sm font-medium text-muted-foreground hidden lg:table-cell">
-                    {t("orders.headerTime")}
-                  </th>
-                  <th className="text-center p-3 text-sm font-medium text-muted-foreground">
-                    {t("common.actions")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading ? (
-                  Array.from({ length: 5 }).map((_, i) => (
-                    <tr key={i} className="border-b">
-                      <td className="p-3"><Skeleton className="h-4 w-20" /></td>
-                      <td className="p-3"><Skeleton className="h-4 w-16" /></td>
-                      <td className="p-3 hidden sm:table-cell"><Skeleton className="h-4 w-20" /></td>
-                      <td className="p-3"><Skeleton className="h-5 w-20 rounded-full" /></td>
-                      <td className="p-3 hidden sm:table-cell"><Skeleton className="h-5 w-16 rounded-full" /></td>
-                      <td className="p-3 hidden md:table-cell"><Skeleton className="h-4 w-12" /></td>
-                      <td className="p-3"><Skeleton className="h-4 w-16 ml-auto" /></td>
-                      <td className="p-3 hidden lg:table-cell"><Skeleton className="h-4 w-24 ml-auto" /></td>
-                      <td className="p-3"><Skeleton className="h-7 w-20 mx-auto" /></td>
-                    </tr>
-                  ))
-                ) : filteredOrders.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="p-8 text-center text-sm text-muted-foreground">
-                      {t("orders.noOrdersFound")}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredOrders.map((order: any) => {
-                    const config = statusConfig[order.status] || {
-                      variant: "outline" as const,
-                    };
-                    const statusLabel = t("orders.status_" + order.status, order.status);
-                    const nextStatus = getNextStatus(order.status);
-                    const orderNum = order.order_number || order.id;
-                    const table = order.table_number != null ? t("orders.tableNum").replace("{num}", String(order.table_number)) : "-";
-                    const customer = order.customer_name || "";
-                    const itemCount = order.item_count ?? 0;
-                    const createdAt = order.created_at || "";
-                    const paymentStatus = order.payment_status || "unpaid";
-                    /**
-                     * Phiếu đặt món chỉ có nghĩa khi LY NƯỚC CHƯA PHA.
-                     *
-                     * ⚠️ Chiều 20/09/2026 có người lướt ngược trang Đơn hàng
-                     * (trang 5→6→7, mỗi trang 2 giây) rồi chạm nhầm nút in lại
-                     * trên một đơn của HÔM TRƯỚC: quầy nhả 2 tờ và loa đọc to
-                     * lên trong khi không ai gọi món. Nút nằm sát nút in hóa
-                     * đơn, cùng cỡ cùng màu, chỉ khác cái icon.
-                     *
-                     * Cách chữa là BỎ HẲN nút ở chỗ nó vô nghĩa, chứ không phải
-                     * thêm một câu hỏi xác nhận — lúc phiếu mất thật thì nhân
-                     * viên cần in lại NHANH. Máy chủ chặn lần nữa (`ORDER_CLOSED`)
-                     * phòng khi máy đang mở bản giao diện cũ.
-                     */
-                    const canReprintTicket =
-                      paymentStatus !== "paid" &&
-                      order.status !== "completed" &&
-                      order.status !== "cancelled";
-                    const payConfig = paymentStatusConfig[paymentStatus] || paymentStatusConfig.unpaid;
-                    const paymentLabel = t("payments.status_" + paymentStatus, paymentStatus);
-                    const isUpdatingThisOrder = updateStatusPending && updatingOrderId === order.id;
-                    const isUpdatingCurrentStep =
-                      isUpdatingThisOrder &&
-                      !!nextStatus &&
-                      updatingTargetStatus === nextStatus;
-                    const isOpeningCharge = activeChargeOrderId === order.id;
+    <section className="@container min-w-0 rounded-2xl border border-border bg-card shadow-sm">
+      <div role="table" aria-label={vi ? "Danh sách đơn" : "Orders"} className={cn("text-sm transition-opacity", isStale && "opacity-60")}>
+        <div
+          role="row"
+          className={cn("hidden border-b border-border px-4 py-2.5 text-xs font-semibold text-muted-foreground", cols)}
+        >
+          <span role="columnheader">{vi ? "Số phiếu" : "Order"}</span>
+          <span role="columnheader">{vi ? "Giờ" : "Time"}</span>
+          <span role="columnheader">{vi ? "Bàn / loại" : "Table / type"}</span>
+          <span role="columnheader">{vi ? "Đơn" : "Status"}</span>
+          <span role="columnheader">{vi ? "Phiếu in" : "Ticket"}</span>
+          <span role="columnheader">{vi ? "Thanh toán" : "Payment"}</span>
+          <span role="columnheader" className="text-right">{vi ? "Tổng" : "Total"}</span>
+          <span aria-hidden />
+        </div>
 
-                    return (
-                      <tr
-                        key={order.id}
-                        className="border-b last:border-0 hover:bg-muted/50 cursor-pointer transition-colors"
-                        onClick={() => onRowClick?.(order)}
-                      >
-                        <td className="p-3 font-medium text-sm">{orderNum}</td>
-                        <td className="p-3 text-sm">{table}</td>
-                        <td className="p-3 text-sm hidden sm:table-cell">{customer}</td>
-                        <td className="p-3">
-                          <Badge variant={config.variant}>{statusLabel}</Badge>
-                        </td>
-                        <td className="p-3 hidden sm:table-cell">
-                          <Badge variant={payConfig.variant} className={payConfig.className}>
-                            {paymentLabel}
-                          </Badge>
-                          {paymentStatus === "partial" && order.total_paid != null && (
-                            <span className="text-[10px] text-muted-foreground ml-1">
-                              {formatCurrency(order.total_paid)}
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-3 text-sm text-muted-foreground hidden md:table-cell">
-                          {itemCount} {t("orders.itemsCount")}
-                        </td>
-                        <td className="p-3 text-sm font-medium text-right">
-                          {formatCurrency(order.total ?? 0)}
-                        </td>
-                        <td className="p-3 text-sm text-muted-foreground text-right hidden lg:table-cell">
-                          {createdAt ? formatDate(createdAt) : "-"}
-                        </td>
-                        {/* stopPropagation: cả dòng đã bấm được để xem chi tiết, không
-                            chặn ở đây thì bấm Thu tiền / In là mở kèm hộp thoại chi tiết. */}
-                        <td className="p-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-center gap-1">
-                            {nextStatus && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-10 px-3 active:translate-y-px active:scale-[0.98]"
-                                disabled={updateStatusPending}
-                                onClick={() => onUpdateStatus(order.id, nextStatus)}
-                              >
-                                {isUpdatingCurrentStep ? (
-                                  <InlineActionLoading label={t("orders.updating")} />
-                                ) : (
-                                  t("orders.status_" + nextStatus, nextStatus)
-                                )}
-                              </Button>
-                            )}
-                            {paymentStatus !== "paid" && onCharge && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-10 px-3 active:translate-y-px active:scale-[0.98]"
-                                disabled={isOpeningCharge}
-                                onClick={() => onCharge(order)}
-                              >
-                                {isOpeningCharge ? (
-                                  <InlineActionLoading label={t("orders.opening")} />
-                                ) : (
-                                  <>
-                                    <DollarSign className="h-3 w-3 mr-1" />
-                                    {t("orders.charge")}
-                                  </>
-                                )}
-                              </Button>
-                            )}
-                            {onReprintTicket && canReprintTicket && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-10 w-10 p-0"
-                                onClick={() => onReprintTicket(order)}
-                                title="In lại phiếu đặt món (ra Trạm quầy)"
-                              >
-                                <ClipboardList className="h-4.5 w-4.5" />
-                              </Button>
-                            )}
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-10 w-10 p-0"
-                              onClick={() => onPrintReceipt(order)}
-                              title={t("orders.printReceipt")}
-                            >
-                              <Printer className="h-4.5 w-4.5" />
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+        {isLoading ? (
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="h-11 animate-pulse rounded-lg bg-muted" />
+            ))}
           </div>
-        </CardContent>
-      </Card>
-
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          {t("orders.totalOrders").replace("{total}", String(pagination.total))}
-        </p>
-        {pagination.totalPages > 1 && (
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page <= 1}
-              onClick={() => onPageChange(Math.max(1, page - 1))}
-            >
-              <ChevronLeft className="h-4 w-4" />
-              {t("orders.prev")}
-            </Button>
-            <span className="text-sm text-muted-foreground">
-              {t("orders.pageOf")
-                .replace("{page}", String(pagination.page))
-                .replace("{totalPages}", String(pagination.totalPages))}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page >= pagination.totalPages}
-              onClick={() => onPageChange(page + 1)}
-            >
-              {t("orders.next")}
-              <ChevronRight className="h-4 w-4" />
-            </Button>
+        ) : orders.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center text-sm text-muted-foreground">
+            <p>{emptyText}</p>
+            {onReset && (
+              <Button variant="outline" onClick={onReset}>
+                {vi ? "Bỏ hết bộ lọc" : "Clear filters"}
+              </Button>
+            )}
           </div>
+        ) : (
+          <ul className="divide-y divide-border">
+            {orders.map((o) => {
+              const selected = o.id === selectedId;
+              const cancelled = o.status === "cancelled";
+              return (
+                <li key={o.id} role="row">
+                  <button
+                    type="button"
+                    onClick={() => onSelect(o)}
+                    aria-current={selected ? "true" : undefined}
+                    className={cn(
+                      "grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none",
+                      selected && "bg-accent-graphic/10 shadow-[inset_3px_0_0_var(--accent-graphic)] hover:bg-accent-graphic/10",
+                      cols,
+                    )}
+                  >
+                    {/* Hẹp: dòng 1 = số phiếu · bàn · khách | tổng; dòng 2 = giờ + các nhãn. */}
+                    <span role="cell" className="flex min-w-0 flex-wrap items-baseline gap-x-2 @[56rem]:contents">
+                      <b className="tabular-nums">#{o.order_number}</b>
+                      <span className="text-muted-foreground tabular-nums @[56rem]:hidden">· {whenText(o.created_at)}</span>
+                    </span>
+                    <span role="cell" className="hidden tabular-nums text-muted-foreground @[56rem]:block">
+                      {whenText(o.created_at)}
+                    </span>
+                    <span role="cell" className="order-3 col-span-2 min-w-0 leading-snug @[56rem]:order-none @[56rem]:col-span-1">
+                      {whereLabel(o, vi)}
+                      {o.customer_name && <span className="text-muted-foreground"> · {o.customer_name}</span>}
+                    </span>
+                    <span role="cell" className="order-4 col-span-2 flex flex-wrap items-center gap-1.5 @[56rem]:contents">
+                      <span className="@[56rem]:block"><OrderStatePill status={o.status} vi={vi} /></span>
+                      <span className="@[56rem]:block"><PrintPill order={o} vi={vi} /></span>
+                      <span className="min-w-0 @[56rem]:block"><PayPill order={o} vi={vi} /></span>
+                    </span>
+                    <span
+                      role="cell"
+                      className={cn(
+                        "order-2 text-right font-bold tabular-nums @[56rem]:order-none",
+                        cancelled && "text-muted-foreground line-through",
+                      )}
+                    >
+                      {formatCurrency(o.total ?? 0)}
+                    </span>
+                    <Chev className="hidden h-4 w-4 text-muted-foreground @[56rem]:block" aria-hidden />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
-    </>
+
+      {!isLoading && pagination.total > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3 text-sm text-muted-foreground">
+          <span className="tabular-nums">
+            {vi ? "Hiển thị" : "Showing"} {from}–{to} {vi ? "trên" : "of"} {pagination.total.toLocaleString(vi ? "vi-VN" : "en-US")}
+          </span>
+          {pagination.totalPages > 1 && (
+            <div className="ml-auto flex items-center gap-2">
+              <Button variant="outline" disabled={page <= 1} onClick={() => onPageChange(Math.max(1, page - 1))}>
+                <ChevronLeft className="h-4 w-4" />
+                {vi ? "Trước" : "Prev"}
+              </Button>
+              <span className="tabular-nums">
+                {pagination.page}/{pagination.totalPages}
+              </span>
+              <Button variant="outline" disabled={page >= pagination.totalPages} onClick={() => onPageChange(page + 1)}>
+                {vi ? "Sau" : "Next"}
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

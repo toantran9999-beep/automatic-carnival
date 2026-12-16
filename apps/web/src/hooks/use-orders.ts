@@ -9,6 +9,37 @@ interface OrderFilters {
   /** Ngày giờ VN 'YYYY-MM-DD'. Bỏ trống = mọi ngày. */
   startDate?: string;
   endDate?: string;
+  /** 'open' = chưa đóng (trừ hoàn tất / đã huỷ). */
+  state?: "open";
+  type?: string;
+  /** Tìm trên cả sổ (máy chủ): số phiếu, số bàn, tên khách. */
+  q?: string;
+  print?: "unprinted" | "ok";
+  pay?: string;
+}
+
+/** Một dòng của `GET /api/orders` (các trường trang Đơn hàng dùng). */
+export interface OrderListRow {
+  id: string;
+  order_number: string;
+  type: string;
+  status: string;
+  customer_name: string | null;
+  table_number: number | null;
+  created_at: string;
+  created_by_name: string | null;
+  subtotal: number;
+  tax: number;
+  total: number;
+  item_count: number;
+  total_paid: number;
+  payment_status: "paid" | "partial" | "unpaid";
+  /** Phiếu đặt món gốc: 'ok' | 'partial' | 'failed' | null. Máy chủ cũ không trả → undefined. */
+  kitchen_print?: string | null;
+  /** false = đơn có trước sổ in, không kết luận được. */
+  print_tracked?: boolean;
+  /** "cash" / "cash,transfer"… */
+  pay_methods?: string | null;
 }
 
 interface Pagination {
@@ -19,7 +50,7 @@ interface Pagination {
 }
 
 interface OrdersResponse {
-  orders: any[];
+  orders: OrderListRow[];
   pagination: Pagination;
 }
 
@@ -39,12 +70,20 @@ export function useOrders(filters?: OrderFilters) {
   if (filters?.limit) params.set("limit", String(filters.limit));
   if (filters?.startDate) params.set("startDate", filters.startDate);
   if (filters?.endDate) params.set("endDate", filters.endDate);
+  if (filters?.state) params.set("state", filters.state);
+  if (filters?.type) params.set("type", filters.type);
+  if (filters?.q) params.set("q", filters.q);
+  if (filters?.print) params.set("print", filters.print);
+  if (filters?.pay) params.set("pay", filters.pay);
   const qs = params.toString();
 
   return useQuery<OrdersResponse>({
     queryKey: ["orders", filters],
     queryFn: () => apiFetch<OrdersResponse>(`/api/orders${qs ? `?${qs}` : ""}`),
     refetchInterval: 5000,
+    // Đổi bộ lọc / gõ tìm: giữ danh sách cũ (trang tự làm mờ) thay vì nháy trắng
+    // mỗi lần — gõ "12" là hai lần đổi khoá.
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -85,6 +124,23 @@ export interface OrderDetail {
     amount: number;
     status: string;
     created_at: string;
+  }[];
+  /**
+   * Sổ in: mỗi việc in một dòng (in lại GHI ĐÈ → kết quả lần sau cùng). Máy chủ cũ
+   * không trả → undefined.
+   */
+  prints?: {
+    /** 'kitchen' | 'receipt' | 'transfer' */
+    kind: string;
+    /** '' = phiếu gốc; khác rỗng = phiếu món gọi thêm. */
+    add_on_id: string;
+    /** 'ok' | 'partial' | 'failed' */
+    status: string;
+    tickets_total: number;
+    tickets_ok: number;
+    device_label: string | null;
+    error: string | null;
+    printed_at: string;
   }[];
 }
 

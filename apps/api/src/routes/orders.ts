@@ -36,7 +36,7 @@ orders.use("*", requireBranch);
 // về, phiếu chưa in, in lại phiếu, màn bếp; cắt là chết POS.
 orders.get("/", requirePermission("orders:read"), requireOrdersGate, zValidator("query", orderQuerySchema), async (c) => {
   const tenant = c.get("tenant") as any;
-  const { status, page, limit, startDate, endDate } = c.req.valid("query");
+  const { status, page, limit, startDate, endDate, state, type, q, print, pay } = c.req.valid("query");
   const offset = (page - 1) * limit;
 
   const conditions = [
@@ -46,6 +46,65 @@ orders.get("/", requirePermission("orders:read"), requireOrdersGate, zValidator(
 
   if (status) {
     conditions.push(eq(schema.orders.status, status as any));
+  }
+
+  // ── Bộ lọc của trang Đơn hàng (Đợt 3). Toàn phép ĐỌC, đều tùy chọn. ──
+  const O = schema.orders;
+  /**
+   * Phiếu đặt món GỐC đã ra giấy đủ chưa. Chỉ xét phiếu gốc (`add_on_id = ''`), cùng
+   * cách với `printIssue` ở `routes/tables.ts`.
+   */
+  const kitchenOk = sql`EXISTS (SELECT 1 FROM order_prints op WHERE op.order_id = ${O.id} AND op.kind = 'kitchen' AND op.add_on_id = '' AND op.status = 'ok')`;
+  /**
+   * ⚠️ Đơn có TRƯỚC khi có sổ `order_prints` thì sổ trống KHÔNG có nghĩa là chưa in —
+   * mốc = dòng sổ in đầu tiên. Không có mốc này là mọi đơn cũ đều thành "CHƯA IN".
+   */
+  const printTracked = sql`${O.created_at} >= (SELECT min(printed_at) FROM order_prints)`;
+  const paidSum = sql`COALESCE((SELECT SUM(amount) FROM payments WHERE payments.order_id = ${O.id} AND payments.status = 'completed'), 0)`;
+
+  if (state === "open") {
+    conditions.push(notInArray(O.status, ["completed", "cancelled"]));
+  }
+  if (type) {
+    conditions.push(eq(O.type, type));
+  }
+  if (q) {
+    const term = q.replace(/^#/, "").trim();
+    if (/^\d+$/.test(term)) {
+      // Số: khớp số phiếu (gõ "7" vẫn ra phiếu "07") HOẶC số bàn.
+      // ⚠️ Số bàn là int4 — gõ dãy số dài (dán nhầm mã giao dịch) mà đưa thẳng vào là
+      // Postgres báo "out of range" thành lỗi 500. Quá 6 chữ số thì chỉ tìm số phiếu.
+      conditions.push(
+        term.length <= 6
+          ? or(
+              inArray(O.order_number, [term, term.padStart(2, "0")]),
+              sql`${O.table_session_id} IN (SELECT ts.id FROM table_sessions ts JOIN tables t ON t.id = ts.table_id WHERE t.number = ${Number(term)})`,
+            )!
+          : inArray(O.order_number, [term]),
+      );
+    } else if (term) {
+      conditions.push(sql`${O.customer_name} ILIKE ${"%" + term.replace(/[%_\\]/g, "\\$&") + "%"}`);
+    }
+  }
+  if (print === "ok") {
+    conditions.push(kitchenOk);
+  } else if (print === "unprinted") {
+    // Bỏ qua đơn mới tạo dưới 45 giây — phiếu còn đang chạy ra (như màn Bàn ăn).
+    conditions.push(
+      and(
+        printTracked,
+        ne(O.status, "cancelled"),
+        sql`${O.created_at} < now() - interval '45 seconds'`,
+        sql`NOT ${kitchenOk}`,
+      )!,
+    );
+  }
+  if (pay === "unpaid") {
+    conditions.push(and(ne(O.status, "cancelled"), sql`${paidSum} < ${O.total}`)!);
+  } else if (pay) {
+    conditions.push(
+      sql`EXISTS (SELECT 1 FROM payments p WHERE p.order_id = ${O.id} AND p.status = 'completed' AND p.method::text = ${pay})`,
+    );
   }
 
   // Lọc theo NGÀY GIỜ VN. Mốc ghi kèm "+07:00" nên Postgres tự đổi sang UTC — đơn
@@ -72,6 +131,12 @@ orders.get("/", requirePermission("orders:read"), requireOrdersGate, zValidator(
         // Tên người bấm đơn. leftJoin: đơn cũ (trước 30/07/2026) và đơn khách tự gọi
         // không có người, phải ra null chứ không được làm mất dòng đơn.
         created_by_name: schema.users.name,
+        /** Trạng thái phiếu đặt món GỐC: 'ok' | 'partial' | 'failed' | null (chưa có dòng sổ). */
+        kitchen_print: sql<string | null>`(SELECT op.status FROM order_prints op WHERE op.order_id = ${O.id} AND op.kind = 'kitchen' AND op.add_on_id = '' LIMIT 1)`,
+        /** false = đơn có trước sổ in → không kết luận được "chưa in". */
+        print_tracked: sql<boolean>`COALESCE(${printTracked}, false)`,
+        /** Các phương thức đã thu (khoản 'completed'), vd "cash" hoặc "cash,transfer". */
+        pay_methods: sql<string | null>`(SELECT string_agg(DISTINCT p.method::text, ',') FROM payments p WHERE p.order_id = ${O.id} AND p.status = 'completed')`,
       })
       .from(schema.orders)
       .leftJoin(schema.tableSessions, eq(schema.orders.table_session_id, schema.tableSessions.id))
@@ -775,7 +840,25 @@ orders.get(
       .where(eq(schema.payments.order_id, order.id))
       .orderBy(schema.payments.created_at);
 
-    return c.json({ success: true, data: { ...order, items, payments } });
+    // Sổ in của đơn (phiếu gốc, phiếu món thêm, hoá đơn, QR chuyển khoản) — mỗi việc
+    // in một dòng, in lại thì GHI ĐÈ dòng đó nên đây là kết quả LẦN IN SAU CÙNG.
+    // Chỉ đọc; trang Đơn hàng hiện để biết phiếu đã ra giấy chưa.
+    const prints = await db
+      .select({
+        kind: schema.orderPrints.kind,
+        add_on_id: schema.orderPrints.add_on_id,
+        status: schema.orderPrints.status,
+        tickets_total: schema.orderPrints.tickets_total,
+        tickets_ok: schema.orderPrints.tickets_ok,
+        device_label: schema.orderPrints.device_label,
+        error: schema.orderPrints.error,
+        printed_at: schema.orderPrints.printed_at,
+      })
+      .from(schema.orderPrints)
+      .where(eq(schema.orderPrints.order_id, order.id))
+      .orderBy(schema.orderPrints.printed_at);
+
+    return c.json({ success: true, data: { ...order, items, payments, prints } });
   },
 );
 

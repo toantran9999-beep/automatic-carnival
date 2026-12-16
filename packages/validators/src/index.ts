@@ -374,6 +374,19 @@ export const orderQuerySchema = z.object({
   /** Ngày theo giờ VN, 'YYYY-MM-DD'. Bỏ trống = mọi ngày (như trước). */
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /*
+   * Bộ lọc thêm cho trang Đơn hàng (Đợt 3, 17/12/2026). Đều TÙY CHỌN — bản web cũ
+   * không gửi thì máy chủ trả y như trước.
+   */
+  /** 'open' = chưa đóng (mọi trạng thái trừ completed/cancelled). */
+  state: z.enum(["open"]).optional(),
+  type: z.enum(["dine_in", "takeout", "delivery"]).optional(),
+  /** Tìm trên CẢ SỔ (trước đây web chỉ lọc trong 20 đơn của trang đang xem): số phiếu, số bàn, tên khách. */
+  q: z.string().trim().max(60).optional(),
+  /** Phiếu đặt món (phiếu gốc): 'unprinted' = có sổ in mà chưa ra giấy đủ; 'ok' = đã in đủ. */
+  print: z.enum(["unprinted", "ok"]).optional(),
+  /** 'unpaid' = chưa thu đủ (trừ đơn huỷ); còn lại = có khoản thu bằng phương thức đó. */
+  pay: z.enum(["unpaid", "cash", "card", "transfer", "yape", "plin", "other"]).optional(),
 });
 
 export const inventoryQuerySchema = z.object({

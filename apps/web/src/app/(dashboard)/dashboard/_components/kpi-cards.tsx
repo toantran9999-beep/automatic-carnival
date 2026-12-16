@@ -8,23 +8,7 @@ import { useTranslation } from "@/stores/lang-store";
 import type { Overview } from "@/hooks/use-dashboard";
 import { OpenTablesDialog } from "./open-tables-dialog";
 import { OpenTakeawayDialog } from "./open-takeaway-dialog";
-
-/** Viên nhãn nhỏ dưới con số. Có chữ đi kèm, không dựa vào màu một mình. */
-export function Pill({ tone, children }: { tone: "ok" | "bad" | "warn" | "mute"; children: ReactNode }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold tabular-nums",
-        tone === "ok" && "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
-        tone === "bad" && "bg-destructive/15 text-destructive",
-        tone === "warn" && "bg-amber-500/20 text-amber-900 dark:text-amber-200",
-        tone === "mute" && "bg-muted text-muted-foreground",
-      )}
-    >
-      {children}
-    </span>
-  );
-}
+import { Pill } from "@/components/chart-card";
 
 function Tile({
   icon: Icon,

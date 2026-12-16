@@ -1,7 +1,30 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 import { useTranslation } from "@/stores/lang-store";
+
+/*
+ * Mảnh giao diện dùng chung cho các trang XEM SỐ (Bảng điều khiển, Báo cáo).
+ * Sửa ở đây là hai trang đổi cùng lúc — đừng chép riêng một bản vào từng trang.
+ */
+
+/** Viên nhãn nhỏ dưới con số. Có chữ đi kèm, không dựa vào màu một mình. */
+export function Pill({ tone, children }: { tone: "ok" | "bad" | "warn" | "mute"; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold tabular-nums",
+        tone === "ok" && "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
+        tone === "bad" && "bg-destructive/15 text-destructive",
+        tone === "warn" && "bg-amber-500/20 text-amber-900 dark:text-amber-200",
+        tone === "mute" && "bg-muted text-muted-foreground",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
 
 /** Tiền gọn cho trục biểu đồ: 1.250.000đ → "1,25tr", 85.000đ → "85k". Nhận XU. */
 export function compactMoney(cents: number, vi: boolean): string {
@@ -18,6 +41,7 @@ export function ChartCard({
   note,
   isLoading,
   empty,
+  emptyText,
   footer,
   children,
 }: {
@@ -25,6 +49,8 @@ export function ChartCard({
   note?: ReactNode;
   isLoading: boolean;
   empty: boolean;
+  /** Chữ khi không có số. Mặc định "Chưa có dữ liệu". */
+  emptyText?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
 }) {
@@ -41,7 +67,7 @@ export function ChartCard({
           <div className="h-full w-full animate-pulse rounded-xl bg-muted" />
         ) : empty ? (
           <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-border text-sm text-muted-foreground">
-            {t("dashboard.noData")}
+            {emptyText ?? t("dashboard.noData")}
           </div>
         ) : (
           children

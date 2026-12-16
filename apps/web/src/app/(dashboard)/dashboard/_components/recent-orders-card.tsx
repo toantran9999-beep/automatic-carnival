@@ -5,7 +5,7 @@ import { ArrowRight, RefreshCw } from "lucide-react";
 import { Button, buttonVariants } from "@restai/ui/components/button";
 import { cn, formatCurrency } from "@/lib/utils";
 import { useTranslation } from "@/stores/lang-store";
-import { Pill } from "./kpi-cards";
+import { Pill } from "@/components/chart-card";
 
 const hhmm = (iso: string) => {
   const d = new Date(iso);

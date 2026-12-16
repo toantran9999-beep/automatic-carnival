@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis
 import { formatCurrency } from "@/lib/utils";
 import { useTranslation } from "@/stores/lang-store";
 import type { OverviewHour } from "@/hooks/use-dashboard";
-import { ChartCard, ChartTooltipBox, CheckLine, compactMoney } from "./chart-card";
+import { ChartCard, ChartTooltipBox, CheckLine, compactMoney } from "@/components/chart-card";
 
 /**
  * Doanh thu theo giờ hôm nay (giờ VN, máy chủ gom sẵn).

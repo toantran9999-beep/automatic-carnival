@@ -1,20 +1,13 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@restai/ui/components/card";
 import type { PaymentMethodShare } from "@/hooks/use-reports";
 import { formatCurrency, formatDayMonthYear } from "@/lib/utils";
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
-
 import { useTranslation } from "@/stores/lang-store";
-import { PaymentReconcile } from "@/components/payment-reconcile";
-
-const PIE_COLORS = ["#0f766e", "#2563eb", "#16a34a", "#d97706", "#e11d48", "#4b5563"];
-
-function Skeleton({ className }: { className?: string }) {
-  return <div className={`animate-pulse bg-muted rounded ${className ?? ""}`} />;
-}
+import { CheckLine } from "@/components/chart-card";
+import { PaymentBreakdown } from "@/components/payment-breakdown";
 
 interface PaymentMethodsChartProps {
+  /** `name` là MÃ phương thức (`cash`, `transfer`…) — nhãn và màu dựng tại đây. */
   paymentMethods: PaymentMethodShare[];
   isLoading: boolean;
   /**
@@ -34,134 +27,79 @@ interface PaymentMethodsChartProps {
 }
 
 /**
- * Cơ cấu phương thức thanh toán.
+ * Cơ cấu phương thức thanh toán của kỳ. Phần vẽ dùng chung với Bảng điều khiển
+ * (`components/payment-breakdown`) — tiền và % nằm thẳng trong danh sách vì máy POS
+ * là màn cảm ứng, không có chuột để rê xem tooltip.
  *
- * ⚠️ Trước đây chỉ có vòng tròn + chú thích tên, tiền chỉ hiện khi RÊ CHUỘT — mà máy
- * POS là màn cảm ứng, không có chuột để rê, nên con số coi như không tồn tại. Nay
- * tiền và tỉ lệ nằm thẳng trong danh sách bên cạnh, giống trang Tổng quan.
- *
- * ⚠️ Lát bánh chia theo `amount` chứ KHÔNG theo `value`: `value` là phần trăm đã làm
- * tròn, cộng lại chưa chắc đủ 100 nên lát vẽ ra sẽ lệch so với số hiện bên cạnh.
+ * ⚠️ Dòng đối chiếu: tổng đã thu PHẢI bằng doanh thu đơn thật của cùng kỳ. Vụ
+ * 24/08/2026: hai con số đá nhau nằm cạnh nhau nhiều ngày (6 đơn chuyển khoản bị ghi
+ * thu hai lần) mà không có gì báo động.
  */
-export function PaymentMethodsChart({
-  paymentMethods,
-  isLoading,
-  noteFrom,
-  liveRevenue,
-}: PaymentMethodsChartProps) {
+export function PaymentMethodsChart({ paymentMethods, isLoading, noteFrom, liveRevenue }: PaymentMethodsChartProps) {
   const { t, lang } = useTranslation();
-
-  const total = paymentMethods.reduce((s, p) => s + (p.amount ?? 0), 0);
-  const chartData = paymentMethods.map((p) => ({ name: p.name, value: p.amount ?? 0 }));
-
+  const vi = lang === "vi";
+  const rows = paymentMethods.map((p) => ({
+    method: p.name,
+    label: t(`dashboard.method_${p.name}`, p.name),
+    amount: p.amount ?? 0,
+    count: p.count ?? 0,
+  }));
+  const total = rows.reduce((s, p) => s + p.amount, 0);
   const fromLabel = noteFrom ? formatDayMonthYear(noteFrom, lang) : "";
 
+  // So BẰNG TUYỆT ĐỐI: tiền lưu theo xu (số nguyên), lệch 1 đồng cũng là chuyện thật.
+  const gap = typeof liveRevenue === "number" ? liveRevenue - total : 0;
+  const scope = noteFrom ? `${vi ? "doanh thu từ" : "revenue since"} ${fromLabel}` : vi ? "doanh thu kỳ này" : "revenue for this range";
+
   return (
-    <Card>
-      <CardHeader className="gap-1">
-        <CardTitle>{t("reports.paymentShare")}</CardTitle>
+    <section className="@container flex h-full min-w-0 flex-col rounded-2xl border border-border bg-card p-4 shadow-sm">
+      <header className="mb-3 space-y-1">
+        <h2 className="text-base font-bold">{vi ? "Phương thức thanh toán" : "Payment methods"}</h2>
         {noteFrom && (
-          // Nói đủ LÝ DO, không chỉ "chỉ tính từ ngày X": người xem cần biết phần
-          // trước đó không phải bị bỏ sót mà là số cũ vốn không ghi hình thức trả.
+          // Nói đủ LÝ DO: phần trước đó không phải bị bỏ sót mà là số cũ vốn không ghi
+          // hình thức trả.
           <p className="text-xs leading-snug text-muted-foreground">
             {t("reports.onlyFrom")} {fromLabel}
-            {lang === "vi"
+            {vi
               ? " — trước đó là số nhập từ POS cũ, bản xuất không ghi hình thức trả."
               : " — earlier data was imported from the old POS, which did not record payment methods."}
           </p>
         )}
-      </CardHeader>
-      <CardContent>
-        {isLoading ? (
-          <Skeleton className="h-[300px] w-full" />
-        ) : total > 0 ? (
-          <>
-          <div className="flex flex-col items-center gap-5 sm:flex-row sm:gap-6">
-            <div className="h-[180px] w-[180px] shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={chartData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={54}
-                    outerRadius={84}
-                    paddingAngle={3}
-                    dataKey="value"
-                    isAnimationActive={false}
-                  >
-                    {chartData.map((_, i) => (
-                      <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value: number) => [formatCurrency(value), ""]}
-                    contentStyle={{
-                      backgroundColor: "var(--card)",
-                      border: "1px solid var(--border)",
-                      borderRadius: "0.5rem",
-                      color: "var(--foreground)",
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
+      </header>
 
-            <ul className="w-full space-y-2.5">
-              {paymentMethods.map((p, i) => {
-                // Tính lại tại chỗ thay vì dùng p.value: cùng một mẫu số với lát bánh
-                // thì con số và hình vẽ không bao giờ nói hai kiểu.
-                const share = Math.round(((p.amount ?? 0) / total) * 100);
-                return (
-                  <li key={p.name} className="flex items-center gap-2 text-sm">
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: PIE_COLORS[i % PIE_COLORS.length] }}
-                      aria-hidden="true"
-                    />
-                    {/* min-w-0 + truncate: tên dài ("Chuyển khoản ngân hàng") co lại
-                        trước, số tiền bên phải không bị đẩy ra ngoài thẻ. */}
-                    <span className="min-w-0 flex-1 truncate text-muted-foreground">{p.name}</span>
-                    <span className="shrink-0 font-medium tabular-nums">
-                      {formatCurrency(p.amount ?? 0)}
-                    </span>
-                    <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
-                      {share}%
-                    </span>
-                  </li>
-                );
-              })}
-              <li className="flex items-center gap-2 border-t pt-2.5 text-sm">
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {lang === "vi" ? "Tổng" : "Total"}
-                </span>
-                <span className="shrink-0 font-bold tabular-nums">{formatCurrency(total)}</span>
-                <span className="w-10 shrink-0" aria-hidden="true" />
-              </li>
+      {isLoading ? (
+        <div className="h-[200px] w-full animate-pulse rounded-xl bg-muted" />
+      ) : total === 0 ? (
+        // Khoảng nằm trọn trong dữ liệu POS cũ thì rỗng là ĐÚNG, không phải hỏng —
+        // phải nói ra, kẻo lại tưởng mất dữ liệu.
+        <div className="flex h-[200px] items-center justify-center rounded-xl border border-dashed border-border px-4 text-center text-sm leading-snug text-muted-foreground">
+          {vi
+            ? noteFrom
+              ? `Khoảng ngày đang chọn nằm trước ${fromLabel} — số nhập từ POS cũ không ghi hình thức thanh toán.`
+              : "Không có thanh toán trong khoảng này"
+            : noteFrom
+              ? `The selected range ends before ${fromLabel} — data imported from the old POS has no payment method.`
+              : "No payments in this range"}
+        </div>
+      ) : (
+        <PaymentBreakdown rows={rows} />
+      )}
 
-              {/* Dùng chung với Bảng điều khiển — xem `components/payment-reconcile`. */}
-              <PaymentReconcile
-                paidTotal={total}
-                revenue={liveRevenue}
-                label={`${lang === "vi" ? "Doanh thu từ" : "Revenue since"} ${fromLabel || "—"}`}
-              />
-            </ul>
-          </div>
-          </>
-        ) : (
-          // Khoảng ngày nằm trọn trong dữ liệu POS cũ thì rỗng là ĐÚNG, không phải
-          // hỏng — phải nói ra, kẻo lại tưởng mất dữ liệu.
-          <div className="flex h-[180px] items-center justify-center px-4 text-center text-sm leading-snug text-muted-foreground">
-            {lang === "vi"
-              ? noteFrom
-                ? `Khoảng ngày đang chọn nằm trước ${fromLabel} — số nhập từ POS cũ không ghi hình thức thanh toán.`
-                : "Không có dữ liệu phương thức thanh toán"
-              : noteFrom
-                ? `The selected range ends before ${fromLabel} — data imported from the old POS has no payment method.`
-                : "No payment method data available"}
-          </div>
-        )}
-      </CardContent>
-    </Card>
+      {!isLoading && total > 0 && typeof liveRevenue === "number" && (
+        <div className="mt-3">
+          <CheckLine ok={gap === 0}>
+            {gap === 0
+              ? `${vi ? "Khớp" : "Matches"} ${scope} (${formatCurrency(liveRevenue)})`
+              : gap > 0
+                ? vi
+                  ? `Thu thiếu ${formatCurrency(gap)} so với ${scope} — có đơn đã đóng mà chưa ghi lần tính tiền nào, kiểm lại ở trang Đơn hàng.`
+                  : `${formatCurrency(gap)} short of ${scope} — some closed orders have no payment recorded. Check the Orders page.`
+                : vi
+                  ? `Thu dư ${formatCurrency(-gap)} so với ${scope} — có đơn bị ghi thu hai lần, kiểm lại ở trang Đơn hàng.`
+                  : `${formatCurrency(-gap)} over ${scope} — an order was likely recorded as paid twice. Check the Orders page.`}
+          </CheckLine>
+        </div>
+      )}
+    </section>
   );
 }

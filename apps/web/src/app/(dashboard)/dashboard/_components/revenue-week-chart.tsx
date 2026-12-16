@@ -4,7 +4,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { formatCurrency } from "@/lib/utils";
 import { useTranslation } from "@/stores/lang-store";
 import type { OverviewDay } from "@/hooks/use-dashboard";
-import { ChartCard, ChartTooltipBox, compactMoney } from "./chart-card";
+import { ChartCard, ChartTooltipBox, compactMoney } from "@/components/chart-card";
 
 /**
  * Doanh thu 7 ngày (ngày VN, máy chủ đã điền 0 cho ngày trống).

@@ -32,7 +32,8 @@ export function BranchPicker({
     return (
       <Select value={value || undefined} onValueChange={onChange}>
         <SelectTrigger
-          className={cn("gap-2 text-sm font-medium", className)}
+          // [&>span]:min-w-0: cho tên chi nhánh co lại và cắt "…" khi đầu trang chật.
+          className={cn("gap-2 text-sm font-medium [&>span]:min-w-0", className)}
           aria-label={t("nav.activeBranch")}
         >
           <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />

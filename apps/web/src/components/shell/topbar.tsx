@@ -64,16 +64,21 @@ export function Topbar({
         )}
 
         {/* Thương hiệu: nhân viên luôn thấy; quản lý chỉ thấy khi không có thanh bên (điện thoại). */}
-        <div className={cn("flex min-w-0 items-center gap-2", !staffNav && "md:hidden")}>
+        {/* ⚠️ shrink-0, KHÔNG min-w-0: điện thoại 390px thiếu chỗ, khung này từng bị bóp
+            về gần 0 trong khi logo bên trong không co → logo tràn đè lên mép khung chi
+            nhánh (anh Toàn chụp 17/12/2026). Chỗ thiếu phải do khung chi nhánh co. */}
+        <div className={cn("flex shrink-0 items-center gap-2", !staffNav && "md:hidden")}>
           <BrandLogo size={26} className="shrink-0 text-accent-text" />
-          <span className="hidden truncate font-bold sm:inline">{orgName}</span>
+          <span className="hidden max-w-[10rem] truncate font-bold sm:inline">{orgName}</span>
         </div>
 
+        {/* min-w-0: chữ trong khung không xuống dòng nên mặc định khung KHÔNG co được —
+            phải cho phép co, tên chi nhánh tự cắt "…". */}
         <BranchPicker
           branches={branches}
           value={branchId}
           onChange={onBranchChange}
-          className="h-10 max-w-[11rem] md:max-w-[16rem]"
+          className="h-10 min-w-0 max-w-[11rem] md:max-w-[16rem]"
         />
 
         {/* gap-2: nút 40px nới vùng bấm ra 44px — khoảng cách < 4px thì hai vùng chồng nhau. */}

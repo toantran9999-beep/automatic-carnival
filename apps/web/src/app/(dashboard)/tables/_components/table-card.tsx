@@ -60,7 +60,33 @@ export function clockTime(iso: string): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-type Tone = "free" | "busy" | "alert" | "reserved" | "off";
+export type Tone = "free" | "busy" | "alert" | "reserved" | "off";
+
+/**
+ * Một tông duy nhất cho mỗi bàn — dùng chung cho thẻ bàn và ô trên sơ đồ.
+ * Mất phiếu đứng trên mọi thứ: khách đang ngồi chờ ly nước không ai pha.
+ * 'missing' = chưa có tờ phiếu nào ra giấy · 'partial' = ra thiếu tờ (máy chủ chỉ
+ * báo sau khi đơn đã quá 45 giây).
+ */
+export function tableTone(table: any): Tone {
+  const printIssue = table.activeSession?.printIssue ?? "none";
+  if (printIssue !== "none") return "alert";
+  if (table.activeSession || table.status === "occupied") return "busy";
+  if (table.status === "reserved") return "reserved";
+  if (table.status === "maintenance") return "off";
+  return "free";
+}
+
+export function tableToneLabel(
+  table: any,
+  vi: boolean,
+  t: (key: string, fallback?: string) => string,
+): string {
+  const printIssue = table.activeSession?.printIssue ?? "none";
+  if (printIssue === "missing") return vi ? "CHƯA IN" : "NOT PRINTED";
+  if (printIssue === "partial") return vi ? "IN THIẾU" : "PARTIAL";
+  return t(`tables.${table.status === "available" ? "free" : table.status}`);
+}
 
 /**
  * Khung thẻ dùng chung cho thẻ bàn và thẻ đơn mang về.
@@ -121,27 +147,8 @@ export function TableCard({
 
   // 'missing' = chưa có tờ phiếu nào ra giấy · 'partial' = ra thiếu tờ.
   // Máy chủ chỉ báo sau khi đơn đã quá 45 giây, nên đây không phải cảnh báo hớt hải.
-  const printIssue: "none" | "missing" | "partial" = session?.printIssue ?? "none";
-
-  // Một nhãn duy nhất cho thẻ. Mất phiếu đứng trên mọi thứ: khách đang ngồi chờ
-  // ly nước không ai pha — trước khi có nhãn này chỉ biết khi khách hỏi.
-  const tone: Tone =
-    printIssue !== "none"
-      ? "alert"
-      : session || table.status === "occupied"
-      ? "busy"
-      : table.status === "reserved"
-      ? "reserved"
-      : table.status === "maintenance"
-      ? "off"
-      : "free";
-
-  const label =
-    printIssue === "missing"
-      ? vi ? "CHƯA IN" : "NOT PRINTED"
-      : printIssue === "partial"
-      ? vi ? "IN THIẾU" : "PARTIAL"
-      : t(`tables.${table.status === "available" ? "free" : table.status}`);
+  const tone = tableTone(table);
+  const label = tableToneLabel(table, vi, t);
 
   const statusIcon: Record<string, ElementType> = {
     available: CircleCheck,

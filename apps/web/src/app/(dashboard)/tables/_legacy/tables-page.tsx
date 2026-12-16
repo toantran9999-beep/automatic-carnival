@@ -48,7 +48,7 @@ import { useBranchSettings } from "@/hooks/use-settings";
 import { usePrefetchPosMenu } from "@/hooks/use-menu";
 import { PageHeader } from "@/components/page-header";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { FloorPlannerView } from "../_components/floor-planner-view";
+import { FloorPlannerView } from "./floor-planner-view";
 import { GridView } from "./grid-view";
 import { SpaceInfoCard } from "../_components/space-management";
 import { HistoryDialog } from "../_components/history-dialog";

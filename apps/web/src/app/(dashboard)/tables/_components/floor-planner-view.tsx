@@ -1,278 +1,206 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
-import { Button } from "@restai/ui/components/button";
-import {
-  ZoomIn,
-  ZoomOut,
-  RotateCcw,
-  Grid3X3,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
+import { useMemo } from "react";
+import { toast } from "sonner";
+import { cn, formatElapsed } from "@/lib/utils";
+import { useNow } from "@/hooks/use-now";
 import { useUpdateTablePosition } from "@/hooks/use-tables";
 import { useTranslation } from "@/stores/lang-store";
-import { plannerStatusColors } from "./constants";
+import { PlanCanvas, layoutTables } from "./plan-canvas";
+import { CARD_TONE, tableTone, tableToneLabel } from "./table-card";
+
+/** Tiền gọn cho ô bàn nhỏ: 128.500đ → "128,5k", 1.860.000đ → "1,86tr". Số đủ ở dạng lưới. */
+function shortMoney(cents: number, vi: boolean): string {
+  const dong = Math.round((cents || 0) / 100);
+  const fmt = (n: number, digits: number) =>
+    n.toLocaleString(vi ? "vi-VN" : "en-US", { maximumFractionDigits: digits });
+  if (dong >= 1_000_000) return `${fmt(dong / 1_000_000, 2)}${vi ? "tr" : "M"}`;
+  if (dong >= 1_000) return `${fmt(dong / 1_000, 1)}k`;
+  return fmt(dong, 0);
+}
 
 /**
- * Bảng màu theo KHU VỰC, dùng cho chế độ `layoutOnly`.
- * Cố ý KHÔNG dùng màu trạng thái (xanh trống / đỏ có khách) — ở màn sắp xếp,
- * màu phải nói "bàn này thuộc khu nào", không nói bàn đang có khách hay không.
+ * Bàn ăn › Sơ đồ — bản đồ SỐNG cho thu ngân/phục vụ.
+ *
+ * Cùng ngôn ngữ với thẻ bàn (viền đứt = trống, viền liền + vạch màu = có khách,
+ * đỏ = CHƯA IN) để nhìn sơ đồ hay nhìn lưới đều đọc như nhau.
+ * Chạm bàn = mở màn Bán hàng (y như chạm thẻ). Thao tác khác (⋮) nằm ở dạng lưới.
+ *
+ * ⚠️ Màn này KHÔNG kéo được bàn — trước đây kéo được, vuốt xem sơ đồ giữa ca là dễ
+ * lỡ tay dời bàn. Sắp chỗ là việc của quản lý ở Cài đặt › Sơ đồ bàn.
  */
-const ZONE_PALETTE = [
-  { bg: "bg-sky-100 dark:bg-sky-950/40", border: "border-sky-400", text: "text-sky-900 dark:text-sky-200" },
-  { bg: "bg-amber-100 dark:bg-amber-950/40", border: "border-amber-400", text: "text-amber-900 dark:text-amber-200" },
-  { bg: "bg-violet-100 dark:bg-violet-950/40", border: "border-violet-400", text: "text-violet-900 dark:text-violet-200" },
-  { bg: "bg-emerald-100 dark:bg-emerald-950/40", border: "border-emerald-400", text: "text-emerald-900 dark:text-emerald-200" },
-  { bg: "bg-rose-100 dark:bg-rose-950/40", border: "border-rose-400", text: "text-rose-900 dark:text-rose-200" },
-  { bg: "bg-teal-100 dark:bg-teal-950/40", border: "border-teal-400", text: "text-teal-900 dark:text-teal-200" },
-];
-
-export function FloorPlannerView({
+export function FloorLiveMap({
   tables,
-  layoutOnly = false,
-  zoneOrder,
+  isDimmed,
+  canOperate = true,
+  onTableClick,
 }: {
   tables: any[];
-  /**
-   * Chế độ SƠ ĐỒ PHÂN BỔ cho quản lý: chỉ vị trí, khu vực, sức chứa.
-   * KHÔNG màu trạng thái, KHÔNG chữ trống/có khách.
-   * ⚠️ Đây chỉ là lớp hiển thị — trang gọi nó phải KHÔNG TẢI dữ liệu khách về
-   * máy ngay từ đầu, chứ không phải tải rồi ẩn đi.
-   */
-  layoutOnly?: boolean;
-  /** Thứ tự khu vực, để mỗi khu ăn một màu ổn định. */
-  zoneOrder?: string[];
+  /** Bàn không khớp nút lọc đang chọn — vẫn vẽ (giữ hình sơ đồ) nhưng mờ đi. */
+  isDimmed?: (table: any) => boolean;
+  canOperate?: boolean;
+  onTableClick: (table: any) => void;
 }) {
   const { t, lang } = useTranslation();
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState(1);
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [dragTablePos, setDragTablePos] = useState({ x: 0, y: 0 });
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-  const [isPanning, setIsPanning] = useState(false);
-  const [panStart, setPanStart] = useState({ x: 0, y: 0 });
-  const [panOffsetStart, setPanOffsetStart] = useState({ x: 0, y: 0 });
-  const [showGrid, setShowGrid] = useState(true);
-  // Track positions of recently dragged tables to prevent snap-back
-  const [localPositions, setLocalPositions] = useState<Record<string, { x: number; y: number }>>({});
-  const updatePosition = useUpdateTablePosition();
-  const canvasRef = useRef<HTMLDivElement>(null);
-
-  const getTableSize = useCallback((capacity: number) => {
-    if (capacity <= 2) return { w: 80, h: 80 };
-    if (capacity <= 4) return { w: 96, h: 80 };
-    return { w: 112, h: 80 };
-  }, []);
-
-  const handleWheel = useCallback((e: React.WheelEvent) => {
-    e.preventDefault();
-    const delta = e.deltaY > 0 ? -0.1 : 0.1;
-    setZoom((z) => Math.min(3, Math.max(0.25, z + delta)));
-  }, []);
-
-  const handlePointerDown = useCallback((e: React.PointerEvent) => {
-    // Only start panning if clicking on the canvas background (not a table)
-    if ((e.target as HTMLElement).closest("[data-table-id]")) return;
-    setIsPanning(true);
-    setPanStart({ x: e.clientX, y: e.clientY });
-    setPanOffsetStart({ ...offset });
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-  }, [offset]);
-
-  const handlePointerMove = useCallback((e: React.PointerEvent) => {
-    if (isPanning) {
-      const dx = e.clientX - panStart.x;
-      const dy = e.clientY - panStart.y;
-      setOffset({ x: panOffsetStart.x + dx, y: panOffsetStart.y + dy });
-    }
-    if (dragging) {
-      const dx = (e.clientX - dragStart.x) / zoom;
-      const dy = (e.clientY - dragStart.y) / zoom;
-      setDragTablePos((prev) => ({ x: prev.x + dx, y: prev.y + dy }));
-      setDragStart({ x: e.clientX, y: e.clientY });
-    }
-  }, [isPanning, panStart, panOffsetStart, dragging, dragStart, zoom]);
-
-  const handlePointerUp = useCallback(() => {
-    if (isPanning) {
-      setIsPanning(false);
-    }
-    if (dragging) {
-      const finalX = Math.round(dragTablePos.x);
-      const finalY = Math.round(dragTablePos.y);
-      // Keep the position locally so the table doesn't snap back
-      setLocalPositions((prev) => ({ ...prev, [dragging]: { x: finalX, y: finalY } }));
-      updatePosition.mutate(
-        { id: dragging, x: finalX, y: finalY },
-        {
-          onSettled: () => {
-            // Clear local override once query cache is up to date
-            setLocalPositions((prev) => {
-              const next = { ...prev };
-              delete next[dragging];
-              return next;
-            });
-          },
-        }
-      );
-      setDragging(null);
-    }
-  }, [isPanning, dragging, dragTablePos, updatePosition]);
-
-  const handleTablePointerDown = useCallback((e: React.PointerEvent, table: any) => {
-    e.stopPropagation();
-    const localPos = localPositions[table.id];
-    setDragging(table.id);
-    setDragStart({ x: e.clientX, y: e.clientY });
-    setDragTablePos({ x: localPos?.x ?? table.position_x, y: localPos?.y ?? table.position_y });
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-  }, [localPositions]);
-
-  const gridSize = 40;
+  const vi = lang === "vi";
+  const now = useNow();
+  const { items, tray } = useMemo(() => layoutTables(tables), [tables]);
 
   return (
-    <div className="flex flex-col gap-3">
-      {/* Controls */}
-      <div className="flex items-center gap-2">
-        <Button variant="outline" size="sm" onClick={() => setZoom((z) => Math.min(3, z + 0.25))}>
-          <ZoomIn className="h-4 w-4" />
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => setZoom((z) => Math.max(0.25, z - 0.25))}>
-          <ZoomOut className="h-4 w-4" />
-        </Button>
-        <span className="text-xs text-muted-foreground min-w-[3rem] text-center">
-          {Math.round(zoom * 100)}%
-        </span>
-        <Button variant="outline" size="sm" onClick={() => { setOffset({ x: 0, y: 0 }); setZoom(1); }}>
-          <RotateCcw className="h-4 w-4" />
-        </Button>
-        <Button
-          variant={showGrid ? "default" : "outline"}
-          size="sm"
-          onClick={() => setShowGrid((g) => !g)}
-        >
-          <Grid3X3 className="h-4 w-4" />
-        </Button>
-        {/* Chú giải: chế độ sắp xếp giải thích MÀU KHU VỰC, chế độ bán hàng giải
-            thích màu trạng thái bàn. */}
-        <div className="ml-auto flex flex-wrap gap-3 text-xs text-muted-foreground">
-          {layoutOnly
-            ? (zoneOrder ?? []).map((zoneName, i) => (
-                <div key={zoneName} className="flex items-center gap-1">
-                  <div
-                    className={cn(
-                      "h-3 w-3 rounded border",
-                      ZONE_PALETTE[i % ZONE_PALETTE.length].bg,
-                      ZONE_PALETTE[i % ZONE_PALETTE.length].border,
-                    )}
-                  />
-                  <span>{zoneName}</span>
-                </div>
-              ))
-            : Object.entries(plannerStatusColors).map(([status, colors]) => (
-                <div key={status} className="flex items-center gap-1">
-                  <div className={cn("w-3 h-3 rounded border", colors.bg, colors.border)} />
-                  <span>{t(`tables.${status === "available" ? "free" : status}`)}</span>
-                </div>
-              ))}
-        </div>
-      </div>
-
-      {/* Canvas
-          ⚠️ 100dvh chứ KHÔNG phải 100vh: trên WebView Android, 100vh cao hơn vùng
-          nhìn thấy thật → khung sơ đồ thò xuống dưới thanh menu. Trừ 30rem (480px)
-          để chừa header + tab khu + thanh công cụ + thanh menu dưới (64px).
-          minHeight giữ nguyên: máy màn thấp mà tính ra số âm là mất luôn khung. */}
-      <div
-        ref={canvasRef}
-        className="relative overflow-hidden rounded-lg border bg-muted/30 select-none"
-        style={{ height: "calc(100dvh - 30rem)", minHeight: 400, cursor: isPanning ? "grabbing" : "grab" }}
-        onWheel={handleWheel}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-      >
-        {/* Transform layer */}
-        <div
-          style={{
-            transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
-            transformOrigin: "0 0",
-            position: "absolute",
-            inset: 0,
-          }}
-        >
-          {/* Grid */}
-          {showGrid && (
-            <svg className="absolute inset-0 pointer-events-none" width="100%" height="100%" style={{ minWidth: 3000, minHeight: 3000, position: "absolute", top: -1500, left: -1500 }}>
-              <defs>
-                <pattern id="grid" width={gridSize} height={gridSize} patternUnits="userSpaceOnUse">
-                  <path d={`M ${gridSize} 0 L 0 0 0 ${gridSize}`} fill="none" stroke="currentColor" strokeWidth="0.5" className="text-muted-foreground/20" />
-                </pattern>
-              </defs>
-              <rect width="100%" height="100%" fill="url(#grid)" />
-            </svg>
-          )}
-
-          {/* Tables */}
-          {tables.map((table: any) => {
-            const isBeingDragged = dragging === table.id;
-            const localPos = localPositions[table.id];
-            const posX = isBeingDragged ? dragTablePos.x : (localPos?.x ?? table.position_x);
-            const posY = isBeingDragged ? dragTablePos.y : (localPos?.y ?? table.position_y);
-            const size = getTableSize(table.capacity);
-            const zoneIdx = zoneOrder?.indexOf(table.space_name ?? "") ?? -1;
-            const colors = layoutOnly
-              ? ZONE_PALETTE[(zoneIdx >= 0 ? zoneIdx : 0) % ZONE_PALETTE.length]
-              : plannerStatusColors[table.status] || plannerStatusColors.available;
-
-            return (
-              <div
-                key={table.id}
-                data-table-id={table.id}
-                className={cn(
-                  "absolute rounded-lg border-2 flex flex-col items-center justify-center select-none transition-shadow",
-                  colors.bg,
-                  colors.border,
-                  isBeingDragged ? "shadow-lg z-50 opacity-90" : "shadow-sm hover:shadow-md cursor-grab",
-                )}
-                style={{
-                  width: size.w,
-                  height: size.h,
-                  transform: `translate(${posX}px, ${posY}px)`,
-                  touchAction: "none",
-                }}
-                onPointerDown={(e) => handleTablePointerDown(e, table)}
-              >
-                <span className={cn("text-lg font-bold leading-none", colors.text)}>
-                  {table.number}
-                </span>
-                <span className="text-[10px] text-muted-foreground mt-0.5">
-                  {table.capacity}{t("tables.person").charAt(0)}
-                </span>
-                {/* Chữ trạng thái (trống / có khách) là DỮ LIỆU ĐANG BÁN HÀNG —
-                    không hiện ở màn sắp xếp. */}
-                {!layoutOnly && (
-                  <span className={cn("text-[9px] mt-0.5", colors.text)}>
-                    {t(`tables.${table.status === "available" ? "free" : table.status}`)}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Empty state */}
-        {tables.length === 0 && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <p className="text-muted-foreground">{t("dashboard.noTables")}</p>
+    <PlanCanvas
+      items={items}
+      tray={tray}
+      trayLabel={vi ? "Chưa xếp chỗ" : "Not placed yet"}
+      onTap={canOperate ? (item) => onTableClick(item.table) : undefined}
+      emptyText={t("dashboard.noTables")}
+      hint={
+        vi
+          ? "Chạm bàn để mở · kéo nền để xem chỗ khác · 2 ngón hoặc lăn chuột để phóng to"
+          : "Tap a table to open · drag to pan · pinch or scroll to zoom"
+      }
+      renderItem={(item) => {
+        const table = item.table;
+        const session = table.activeSession;
+        const tone = tableTone(table);
+        const bar = CARD_TONE[tone].bar;
+        const dim = isDimmed?.(table) ?? false;
+        return (
+          <div
+            className={cn(
+              "relative flex h-full w-full flex-col items-center justify-center gap-0.5 overflow-hidden rounded-xl border-[1.5px] px-1 pl-2 shadow-sm transition-opacity",
+              CARD_TONE[tone].card,
+              // Ô trống nằm trên nền chấm: cần nền đặc để không chìm.
+              tone === "free" && "bg-background",
+              canOperate ? "cursor-pointer" : "cursor-default",
+              dim && "opacity-30",
+            )}
+          >
+            {bar && <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1.5", bar)} />}
+            <span className="text-[1.375rem] font-black leading-none tracking-tight">{table.number}</span>
+            {tone === "alert" ? (
+              <span className="rounded-full bg-destructive px-1.5 text-[10px] font-bold leading-4 text-destructive-foreground">
+                {tableToneLabel(table, vi, t)}
+              </span>
+            ) : session?.startedAt ? (
+              <span className="text-[11px] font-semibold leading-none tabular-nums text-accent-text">
+                {formatElapsed(session.startedAt, now)}
+              </span>
+            ) : tone === "free" ? (
+              <span className="text-[11px] leading-none text-muted-foreground">
+                {table.capacity} {vi ? "chỗ" : "seats"}
+              </span>
+            ) : (
+              <span className="max-w-full truncate text-[10px] font-bold uppercase leading-none text-muted-foreground">
+                {tableToneLabel(table, vi, t)}
+              </span>
+            )}
+            {session && (
+              <span className="text-xs font-extrabold leading-none tabular-nums">
+                {shortMoney(session.total, vi)}
+              </span>
+            )}
           </div>
-        )}
-      </div>
-      <p className="text-xs text-muted-foreground">
-        {lang === "vi"
-          ? "Kéo thả bàn để thay đổi vị trí. Sử dụng cuộn chuột để phóng to/thu nhỏ. Nhấp và kéo nền để di chuyển."
-          : "Drag tables to position them. Scroll to zoom. Click and drag background to pan."}
-      </p>
+        );
+      }}
+    />
+  );
+}
+
+/**
+ * Màu theo KHU VỰC cho màn sắp chỗ. Cố ý KHÔNG dùng màu trạng thái: ở đây màu nói
+ * "bàn này thuộc khu nào", không nói bàn có khách hay không (màn này không có dữ
+ * liệu khách — xem settings/floor/page.tsx).
+ */
+const ZONE_TINTS = [
+  "border-sky-500/60 bg-sky-500/15",
+  "border-amber-500/60 bg-amber-500/15",
+  "border-violet-500/60 bg-violet-500/15",
+  "border-emerald-500/60 bg-emerald-500/15",
+  "border-rose-500/60 bg-rose-500/15",
+  "border-teal-500/60 bg-teal-500/15",
+];
+const ZONE_DOTS = ["bg-sky-500", "bg-amber-500", "bg-violet-500", "bg-emerald-500", "bg-rose-500", "bg-teal-500"];
+
+/**
+ * Cài đặt › Sơ đồ bàn — màn SẮP CHỖ của quản lý: kéo bàn, thả là tự lưu, bám lưới.
+ * Chỉ nhận dữ liệu bố cục (id, số bàn, sức chứa, khu, vị trí).
+ */
+export function FloorPlannerView({
+  tables,
+  zoneOrder,
+  onEdit,
+}: {
+  tables: any[];
+  /** Thứ tự khu vực, để mỗi khu ăn một màu ổn định. */
+  zoneOrder?: string[];
+  /** Chạm (không kéo) một bàn → mở hộp sửa bàn. */
+  onEdit?: (table: any) => void;
+}) {
+  const { t, lang } = useTranslation();
+  const vi = lang === "vi";
+  const updatePosition = useUpdateTablePosition();
+  const { items, tray } = useMemo(() => layoutTables(tables), [tables]);
+  const zoneIndex = (name?: string) => {
+    const i = zoneOrder?.indexOf(name ?? "") ?? -1;
+    return i >= 0 ? i % ZONE_TINTS.length : -1;
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      {zoneOrder && zoneOrder.length > 0 && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-xs text-muted-foreground">
+          {zoneOrder.map((name, i) => (
+            <span key={name} className="inline-flex items-center gap-1.5">
+              <span className={cn("h-2.5 w-2.5 rounded-full", ZONE_DOTS[i % ZONE_DOTS.length])} />
+              {name}
+            </span>
+          ))}
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full border border-border bg-background" />
+            {t("tables.unassigned")}
+          </span>
+        </div>
+      )}
+      <PlanCanvas
+        items={items}
+        tray={tray}
+        trayLabel={vi ? "Chưa xếp chỗ — kéo lên sơ đồ" : "Not placed — drag onto the plan"}
+        showGridToggle
+        onTap={onEdit ? (item) => onEdit(item.table) : undefined}
+        onMove={(item, x, y) =>
+          updatePosition.mutate(
+            { id: item.id, x, y },
+            {
+              onError: (err: any) =>
+                toast.error(err?.message || (vi ? "Chưa lưu được vị trí bàn" : "Could not save position")),
+            },
+          )
+        }
+        emptyText={t("dashboard.noTables")}
+        hint={
+          vi
+            ? "Kéo bàn để đổi chỗ — thả ra là tự lưu · chạm bàn để sửa · 2 ngón hoặc lăn chuột để phóng to"
+            : "Drag a table to move it — saved on drop · tap to edit · pinch or scroll to zoom"
+        }
+        renderItem={(item, { dragging }) => {
+          const table = item.table;
+          const zi = zoneIndex(table.space_name);
+          return (
+            <div
+              className={cn(
+                "flex h-full w-full cursor-grab flex-col items-center justify-center gap-1 rounded-xl border-[1.5px] shadow-sm transition-shadow",
+                zi >= 0 ? ZONE_TINTS[zi] : "border-border bg-background",
+                dragging && "cursor-grabbing shadow-xl ring-2 ring-ring",
+              )}
+            >
+              <span className="text-[1.375rem] font-black leading-none tracking-tight">{table.number}</span>
+              <span className="text-[11px] leading-none text-muted-foreground">
+                {table.capacity} {vi ? "chỗ" : "seats"}
+              </span>
+            </div>
+          );
+        }}
+      />
     </div>
   );
 }

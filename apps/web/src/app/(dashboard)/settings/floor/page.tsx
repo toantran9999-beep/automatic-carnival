@@ -258,7 +258,11 @@ export default function FloorSettingsPage() {
 
       {viewMode === "planner" ? (
         <div className="mt-4">
-          <FloorPlannerView tables={tablesWithZone} layoutOnly zoneOrder={zoneOrder} />
+          <FloorPlannerView
+            tables={tablesWithZone}
+            zoneOrder={zoneOrder}
+            onEdit={canManage ? setEditTable : undefined}
+          />
         </div>
       ) : filteredTables.length === 0 ? (
         <div className="mt-4 rounded-lg border border-dashed border-border px-4 py-10 text-center">

@@ -41,7 +41,7 @@ import { useBranchSettings } from "@/hooks/use-settings";
 import { usePrefetchPosMenu } from "@/hooks/use-menu";
 import { PageHeader } from "@/components/page-header";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { FloorPlannerView } from "./_components/floor-planner-view";
+import { FloorLiveMap } from "./_components/floor-planner-view";
 import { GridView, CARD_GRID, type TableSection } from "./_components/grid-view";
 import { CARD_TONE, StatusPill, clockTime } from "./_components/table-card";
 import { ActionsMenu } from "@/components/actions-menu";
@@ -633,8 +633,11 @@ function TablesPageNew() {
           </div>
         ) : viewMode === "planner" ? (
           <div className="mt-4">
-            <FloorPlannerView
-              tables={filteredTables}
+            <FloorLiveMap
+              tables={zoneTables}
+              isDimmed={(tb) => !FILTER_TEST[statusFilter](tb)}
+              canOperate={canOperate}
+              onTableClick={handleCardClick}
             />
           </div>
         ) : (

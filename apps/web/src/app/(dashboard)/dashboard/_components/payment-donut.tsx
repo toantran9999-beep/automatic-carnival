@@ -1,118 +1,121 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@restai/ui/components/card";
 import { formatCurrency } from "@/lib/utils";
 import { useTranslation } from "@/stores/lang-store";
 import type { OverviewPaymentMethod } from "@/hooks/use-dashboard";
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
-import { PaymentReconcile } from "@/components/payment-reconcile";
+import { CheckLine } from "./chart-card";
 
-const PIE_COLORS = ["#0f766e", "#2563eb", "#16a34a", "#d97706", "#e11d48", "#4b5563"];
+/** Màu cố định THEO PHƯƠNG THỨC (không theo thứ tự) — hôm nào cũng là một màu. */
+const METHOD_COLOR: Record<string, string> = {
+  cash: "var(--accent-graphic)",
+  transfer: "#2563eb",
+  card: "#d97706",
+  momo: "#db2777",
+};
+const OTHER_COLOR = "#64748b";
 
-function Skeleton({ className }: { className?: string }) {
-  return <div className={`animate-pulse bg-muted rounded ${className ?? ""}`} />;
-}
-
-interface PaymentDonutProps {
+/**
+ * Phương thức thanh toán hôm nay.
+ *
+ * ⚠️ Lỗi cũ "cắt % bên phải": bánh rộng cố định 160px đặt cạnh danh sách w-full,
+ * xếp ngang theo `sm:` — mà `sm:` đo MÀN HÌNH, không đo thẻ. Thẻ này chỉ chiếm 1/3
+ * hàng ở màn rộng nên luôn chật, cột % bị đẩy ra ngoài. Giờ dùng container query
+ * (`@container` + `@[26rem]:`): đo chính bề ngang thẻ, hẹp thì xếp dọc. Cột tên co
+ * lại và XUỐNG DÒNG, số tiền và % không bao giờ bị cắt.
+ *
+ * ⚠️ Tự đối chiếu "Tổng đã thu" với doanh thu hôm nay (cùng một tập đơn → phải bằng
+ * nhau). Vụ 24/08/2026: lệch 133.000đ vì 6 đơn chuyển khoản bị ghi thu hai lần.
+ */
+export function PaymentDonut({
+  paymentMethods,
+  isLoading,
+  todayRevenue,
+}: {
   paymentMethods: OverviewPaymentMethod[];
   isLoading: boolean;
-  /**
-   * Doanh thu hôm nay — mốc để vòng tròn này TỰ đối chiếu.
-   *
-   * ⚠️ Hai con số cùng lấy từ CÙNG một tập đơn đã hoàn tất, nên chúng phải bằng
-   * nhau. Ngày 24/08/2026 chúng đá nhau 133.000đ (6 đơn chuyển khoản bị ghi thu
-   * hai lần) và nằm cạnh nhau suốt nhiều ngày mà không có gì báo động.
-   */
   todayRevenue?: number;
-}
-
-export function PaymentDonut({ paymentMethods, isLoading, todayRevenue }: PaymentDonutProps) {
-  const { t } = useTranslation();
+}) {
+  const { t, lang } = useTranslation();
+  const vi = lang === "vi";
   const methodLabel = (m: string) => t(`dashboard.method_${m}`, m);
-  const total = paymentMethods.reduce((s, p) => s + p.amount, 0);
-  const chartData = paymentMethods.map((p) => ({ name: methodLabel(p.method), value: p.amount }));
+  const rows = [...paymentMethods].sort((a, b) => b.amount - a.amount);
+  const total = rows.reduce((s, p) => s + p.amount, 0);
+  const share = (amount: number) => (total > 0 ? Math.round((amount / total) * 100) : 0);
+
+  // Vòng tròn bằng conic-gradient: nhẹ, không cần thư viện, không lệch góc.
+  let acc = 0;
+  const stops = rows
+    .map((p) => {
+      const from = (acc / total) * 360;
+      acc += p.amount;
+      const to = (acc / total) * 360;
+      return `${METHOD_COLOR[p.method] ?? OTHER_COLOR} ${from}deg ${to}deg`;
+    })
+    .join(", ");
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">{t("dashboard.paymentMethods")}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {isLoading ? (
-          <Skeleton className="h-[200px] w-full" />
-        ) : total > 0 ? (
-          <div className="flex flex-col items-center gap-4 sm:flex-row">
-            <div className="h-[160px] w-[160px] shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={chartData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={48}
-                    outerRadius={72}
-                    paddingAngle={3}
-                    dataKey="value"
-                    isAnimationActive={false}
-                  >
-                    {chartData.map((_, i) => (
-                      <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value: number) => [formatCurrency(value), ""]}
-                    contentStyle={{
-                      backgroundColor: "var(--card)",
-                      border: "1px solid var(--border)",
-                      borderRadius: "0.5rem",
-                      color: "var(--foreground)",
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+    <section className="@container flex h-full min-w-0 flex-col rounded-2xl border border-border bg-card p-4 shadow-sm">
+      <h2 className="mb-3 text-base font-bold">{t("dashboard.paymentMethods")}</h2>
+      {isLoading ? (
+        <div className="h-[200px] w-full animate-pulse rounded-xl bg-muted" />
+      ) : total === 0 ? (
+        <div className="flex h-[200px] items-center justify-center rounded-xl border border-dashed border-border text-sm text-muted-foreground">
+          {vi ? "Chưa có thanh toán hôm nay" : "No payments yet today"}
+        </div>
+      ) : (
+        <div className="flex flex-col items-center gap-4 @[26rem]:flex-row @[26rem]:items-center">
+          <div
+            className="relative h-36 w-36 shrink-0 rounded-full"
+            style={{ background: `conic-gradient(${stops})` }}
+            role="img"
+            aria-label={rows.map((p) => `${methodLabel(p.method)} ${share(p.amount)}%`).join(", ")}
+          >
+            <div className="absolute inset-[18px] flex flex-col items-center justify-center rounded-full bg-card text-center">
+              <span className="text-xl font-extrabold tabular-nums">{share(rows[0].amount)}%</span>
+              <span className="px-2 text-[11px] leading-tight text-muted-foreground">{methodLabel(rows[0].method)}</span>
             </div>
-            <ul className="w-full space-y-2">
-              {paymentMethods.map((p, i) => {
-                const share = total > 0 ? Math.round((p.amount / total) * 100) : 0;
-                return (
-                  <li key={p.method} className="flex items-center gap-2 text-sm">
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: PIE_COLORS[i % PIE_COLORS.length] }}
-                      aria-hidden="true"
-                    />
-                    <span className="flex-1 truncate text-muted-foreground">
-                      {methodLabel(p.method)}
-                    </span>
-                    <span className="font-medium tabular-nums">{formatCurrency(p.amount)}</span>
-                    <span className="w-9 text-right text-xs tabular-nums text-muted-foreground">
-                      {share}%
-                    </span>
-                  </li>
-                );
-              })}
-              <li className="flex items-center gap-2 border-t pt-2 text-sm">
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {t("dashboard.total", "Tổng")}
-                </span>
-                <span className="shrink-0 font-bold tabular-nums">{formatCurrency(total)}</span>
-                <span className="w-9 shrink-0" aria-hidden="true" />
-              </li>
+          </div>
 
-              {/* Dùng chung với trang Báo cáo — xem `components/payment-reconcile`. */}
-              <PaymentReconcile
-                paidTotal={total}
-                revenue={todayRevenue}
-                label={t("dashboard.todayRevenue", "Doanh thu hôm nay")}
-              />
-            </ul>
-          </div>
-        ) : (
-          <div className="flex h-[160px] items-center justify-center text-sm text-muted-foreground">
-            {t("dashboard.noData")}
-          </div>
-        )}
-      </CardContent>
-    </Card>
+          <ul className="w-full min-w-0 space-y-2 @[26rem]:flex-1">
+            {rows.map((p) => (
+              <li key={p.method} className="flex items-start gap-2 text-sm">
+                <span
+                  className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: METHOD_COLOR[p.method] ?? OTHER_COLOR }}
+                  aria-hidden
+                />
+                <span className="min-w-0 flex-1 leading-snug text-muted-foreground">
+                  {methodLabel(p.method)}
+                  <span className="block text-xs">
+                    {p.count} {vi ? "lần" : "payments"}
+                  </span>
+                </span>
+                {/* Tiền + % xếp chồng một cột: thẻ hẹp (1/3 hàng ở 1024) vẫn còn chỗ cho
+                    tên — để ngang hàng thì "Chuyển khoản" bị bẻ giữa chữ. */}
+                <span className="shrink-0 text-right leading-snug">
+                  <span className="block font-semibold tabular-nums">{formatCurrency(p.amount)}</span>
+                  <span className="block text-xs font-semibold tabular-nums text-muted-foreground">{share(p.amount)}%</span>
+                </span>
+              </li>
+            ))}
+            <li className="flex items-center gap-2 border-t border-border pt-2 text-sm">
+              <span className="min-w-0 flex-1 font-bold">{vi ? "Tổng đã thu" : "Total collected"}</span>
+              <span className="shrink-0 font-extrabold tabular-nums">{formatCurrency(total)}</span>
+            </li>
+          </ul>
+        </div>
+      )}
+      {!isLoading && total > 0 && typeof todayRevenue === "number" && (
+        <div className="mt-3">
+          <CheckLine ok={total === todayRevenue}>
+            {total === todayRevenue
+              ? vi ? "Khớp doanh thu hôm nay" : "Matches today's revenue"
+              : `${vi ? "Lệch doanh thu hôm nay" : "Off from today's revenue by"} ${formatCurrency(total - todayRevenue)} — ${
+                  vi ? "kiểm lại ở trang Đơn hàng" : "check the Orders page"
+                }`}
+          </CheckLine>
+        </div>
+      )}
+    </section>
   );
 }

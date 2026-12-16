@@ -11,11 +11,22 @@ export function useDashboardStats(allBranches?: boolean) {
   });
 }
 
+/**
+ * 6 đơn mới nhất của chi nhánh (GET /api/orders đã sắp mới → cũ).
+ *
+ * ⚠️ Máy chủ trả `{ orders, pagination }` chứ không phải mảng. Bản cũ coi nó là
+ * mảng nên thẻ "Đơn gần đây" ở Tổng quan LUÔN trống (sửa 16/12/2026).
+ */
 export function useRecentOrders() {
-  return useQuery({
+  return useQuery<any[]>({
     queryKey: ["orders", "recent"],
-    queryFn: () => apiFetch("/api/orders?limit=5&sort=recent"),
+    queryFn: async () => {
+      const data = await apiFetch<{ orders?: any[] }>("/api/orders?limit=6");
+      return Array.isArray(data?.orders) ? data.orders : [];
+    },
     refetchInterval: 15000,
+    // Đang tải lại thì giữ danh sách cũ, không nháy về khung xương.
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -64,8 +75,13 @@ export interface Overview {
     openTakeawayOrders: number;
     /** Tiền đang treo ở đơn mang về (chưa thu) — không chồng lấn openTablesRevenue. */
     openTakeawayRevenue: number;
+    /** Số bàn có phiếu đặt món chưa ra giấy (khớp nút lọc CHƯA IN ở Bàn ăn). */
+    unprintedTables?: number;
   };
+  /** Cả ngày hôm qua. */
   yesterday: { orders: number; revenue: number };
+  /** Hôm qua tính tới đúng giờ này — mốc của `deltas`. Máy chủ cũ không có. */
+  yesterdaySameTime?: { orders: number; revenue: number };
   deltas: { revenuePct: number | null; ordersPct: number | null };
   hourly: OverviewHour[];
   days: OverviewDay[];
@@ -81,5 +97,7 @@ export function useOverview(allBranches?: boolean) {
     queryFn: () =>
       apiFetch<Overview>(`/api/reports/overview${allBranches ? "?allBranches=true" : ""}`),
     refetchInterval: 60000,
+    // Làm mới hỏng thì vẫn giữ số cũ trên màn (kèm dải báo lỗi), không trắng trang.
+    placeholderData: (prev) => prev,
   });
 }

@@ -1,72 +1,63 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@restai/ui/components/card";
+import { formatCurrency } from "@/lib/utils";
 import { useTranslation } from "@/stores/lang-store";
 import type { OverviewOrderType } from "@/hooks/use-dashboard";
 
-const TYPE_COLORS: Record<string, string> = {
-  dine_in: "bg-primary",
+const TYPE_BAR: Record<string, string> = {
+  dine_in: "bg-accent-graphic",
   takeout: "bg-amber-500",
-  delivery: "bg-blue-500",
+  delivery: "bg-sky-500",
 };
 
-interface OrderMixCardProps {
+/** Cơ cấu đơn hoàn tất hôm nay theo loại: số đơn + tiền + thanh tỷ lệ. */
+export function OrderMixCard({
+  orderTypes,
+  cancelledOrders,
+}: {
   orderTypes: OverviewOrderType[];
   cancelledOrders: number;
-}
-
-export function OrderMixCard({ orderTypes, cancelledOrders }: OrderMixCardProps) {
-  const { t } = useTranslation();
-  const typeLabel = (type: string) =>
+}) {
+  const { t, lang } = useTranslation();
+  const vi = lang === "vi";
+  const label = (type: string) =>
     type === "dine_in"
-      ? t("dashboard.dineIn")
+      ? vi ? "Tại bàn" : "Dine in"
       : type === "takeout"
-        ? t("dashboard.takeout")
+        ? vi ? "Mang về" : "Takeaway"
         : type === "delivery"
-          ? t("dashboard.delivery")
+          ? vi ? "Giao hàng" : "Delivery"
           : type;
-
   const total = orderTypes.reduce((s, o) => s + o.orders, 0);
 
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">{t("dashboard.orderMix")}</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {total === 0 ? (
-          <p className="py-2 text-sm text-muted-foreground">{t("dashboard.noData")}</p>
-        ) : (
-          <>
-            <div className="flex h-2.5 overflow-hidden rounded-full bg-muted">
-              {orderTypes.map((o) => (
+    <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+      <h2 className="mb-3 text-base font-bold">{t("dashboard.orderMix")}</h2>
+      {total === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("dashboard.noData")}</p>
+      ) : (
+        <ul className="space-y-3">
+          {orderTypes.map((o) => (
+            <li key={o.type}>
+              <div className="flex items-baseline gap-2 text-sm">
+                <span className="min-w-0 flex-1">
+                  {label(o.type)} · <b className="tabular-nums">{o.orders}</b> {vi ? "đơn" : "orders"}
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums">{formatCurrency(o.revenue)}</span>
+              </div>
+              <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
                 <div
-                  key={o.type}
-                  className={TYPE_COLORS[o.type] || "bg-muted-foreground"}
-                  style={{ width: `${Math.round((o.orders / total) * 100)}%` }}
-                  aria-hidden="true"
+                  className={`h-full rounded-full ${TYPE_BAR[o.type] ?? "bg-muted-foreground"}`}
+                  style={{ width: `${((o.orders / total) * 100).toFixed(1)}%` }}
                 />
-              ))}
-            </div>
-            <ul className="space-y-1.5">
-              {orderTypes.map((o) => (
-                <li key={o.type} className="flex items-center gap-2 text-sm">
-                  <span
-                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${TYPE_COLORS[o.type] || "bg-muted-foreground"}`}
-                    aria-hidden="true"
-                  />
-                  <span className="flex-1 text-muted-foreground">{typeLabel(o.type)}</span>
-                  <span className="font-medium tabular-nums">{o.orders}</span>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        <p className="border-t pt-2 text-xs text-muted-foreground">
-          {t("dashboard.cancelledToday")}:{" "}
-          <span className="font-medium text-foreground tabular-nums">{cancelledOrders}</span>
-        </p>
-      </CardContent>
-    </Card>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 border-t border-border pt-2 text-xs text-muted-foreground">
+        {t("dashboard.cancelledToday")}: <span className="font-semibold tabular-nums text-foreground">{cancelledOrders}</span>
+      </p>
+    </section>
   );
 }

@@ -237,6 +237,8 @@ reports.get("/overview", requirePermission("reports:read"), async (c) => {
     orderTypeRows,
     openTablesTotals,
     openTakeawayTotals,
+    yesterdaySameTimeTotals,
+    unprintedRows,
   ] = await Promise.all([
     // 1. Tổng hôm nay (hoàn tất)
     db
@@ -351,12 +353,50 @@ reports.get("/overview", requirePermission("reports:read"), async (c) => {
           sql`orders.status NOT IN ('completed','cancelled')`,
         ),
       ),
+    // 13. Hôm qua TỚI CÙNG GIỜ — mốc so sánh cho các thẻ số.
+    //
+    // ⚠️ So "hôm nay tới 10h" với CẢ NGÀY hôm qua thì sáng nào cũng ra "-70%" đỏ
+    // lòm dù đang bán tốt hơn hôm qua (rà soát A5, 14/12/2026).
+    db
+      .select({ orders: count(), revenue: sum(schema.orders.total) })
+      .from(schema.orders)
+      .where(completedBetween(yesterdayStart, new Date(Date.now() - 24 * 60 * 60 * 1000))),
+    // 14. Số BÀN đang có phiếu đặt món chưa ra giấy (dải "Cần kiểm tra").
+    //
+    // ⚠️ Định nghĩa Y HỆT `printIssue` của GET /tables (routes/tables.ts): phiên bàn
+    // `active`, bỏ đơn huỷ, chỉ soi đơn tạo trong khoảng 45 giây → 20 phút trước,
+    // không có dòng order_prints (kind='kitchen', add_on_id='') hoặc dòng đó chưa
+    // 'ok'. Lệch là số ở đây không khớp nút lọc CHƯA IN bên Bàn ăn.
+    db
+      .select({ count: sql<number>`count(distinct ${schema.orders.table_session_id})::int` })
+      .from(schema.orders)
+      .innerJoin(schema.tableSessions, eq(schema.orders.table_session_id, schema.tableSessions.id))
+      .leftJoin(
+        schema.orderPrints,
+        and(
+          eq(schema.orderPrints.order_id, schema.orders.id),
+          eq(schema.orderPrints.kind, "kitchen"),
+          eq(schema.orderPrints.add_on_id, ""),
+        ),
+      )
+      .where(
+        and(
+          ordersCondition,
+          eq(schema.tableSessions.status, "active"),
+          ne(schema.orders.status, "cancelled"),
+          gte(schema.orders.created_at, new Date(Date.now() - 20 * 60_000)),
+          lte(schema.orders.created_at, new Date(Date.now() - 45_000)),
+          sql`(${schema.orderPrints.order_id} IS NULL OR ${schema.orderPrints.status} <> 'ok')`,
+        ),
+      ),
   ]);
 
   const todayOrders = Number(todayTotals[0]?.orders || 0);
   const todayRevenue = Number(todayTotals[0]?.revenue || 0);
   const yOrders = Number(yesterdayTotals[0]?.orders || 0);
   const yRevenue = Number(yesterdayTotals[0]?.revenue || 0);
+  const ySameOrders = Number(yesterdaySameTimeTotals[0]?.orders || 0);
+  const ySameRevenue = Number(yesterdaySameTimeTotals[0]?.revenue || 0);
 
   const pct = (curr: number, prev: number): number | null =>
     prev > 0 ? Math.round(((curr - prev) / prev) * 1000) / 10 : null;
@@ -395,9 +435,14 @@ reports.get("/overview", requirePermission("reports:read"), async (c) => {
         openTakeawayOrders: Number(openTakeawayTotals[0]?.count || 0),
         /** Tiền đang treo ở các đơn mang về — cũng chưa thu, KHÔNG cộng vào doanh thu. */
         openTakeawayRevenue: Number(openTakeawayTotals[0]?.total || 0),
+        /** Số bàn có phiếu đặt món chưa ra giấy — khớp nút lọc CHƯA IN ở Bàn ăn. */
+        unprintedTables: Number(unprintedRows[0]?.count || 0),
       },
       yesterday: { orders: yOrders, revenue: yRevenue },
-      deltas: { revenuePct: pct(todayRevenue, yRevenue), ordersPct: pct(todayOrders, yOrders) },
+      /** Hôm qua tính tới đúng giờ này — mốc của `deltas`. */
+      yesterdaySameTime: { orders: ySameOrders, revenue: ySameRevenue },
+      // So với hôm qua CÙNG GIỜ (trước 16/12/2026 là so với cả ngày hôm qua).
+      deltas: { revenuePct: pct(todayRevenue, ySameRevenue), ordersPct: pct(todayOrders, ySameOrders) },
       hourly: hourlyRows.map((h) => ({
         hour: Number(h.hour),
         orders: Number(h.orders || 0),

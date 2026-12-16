@@ -272,7 +272,7 @@ export function PosPaymentDialog({
       : null;
 
     toast.success(
-      `Đã thu ${formatCurrency(totalAmount)} · #${orderNumber} · ${shouldPrint ? "đang in hóa đơn" : "không in"}`,
+      `Đã tính tiền ${formatCurrency(totalAmount)} · #${orderNumber} · ${shouldPrint ? "đang in hóa đơn" : "không in"}`,
     );
     onOpenChange(false);
     onSuccess();

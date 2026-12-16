@@ -248,7 +248,7 @@ function OrdersPageInner() {
   };
   const payLabel: Record<PayKey, string> = {
     all: vi ? "Thanh toán: mọi" : "Payment: any",
-    unpaid: vi ? "Chưa thu đủ" : "Not fully paid",
+    unpaid: vi ? "Chưa tính tiền" : "Not fully paid",
     cash: vi ? "Tiền mặt" : "Cash",
     transfer: vi ? "Chuyển khoản" : "Transfer",
     card: vi ? "Thẻ" : "Card",

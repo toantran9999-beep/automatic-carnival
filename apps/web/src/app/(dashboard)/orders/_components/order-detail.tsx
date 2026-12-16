@@ -279,7 +279,7 @@ export function OrderDetailBody({
 
         <section className="border-t border-border pt-3">
           <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            {vi ? "Các lần thu" : "Payments"}
+            {vi ? "Các lần tính tiền" : "Payments"}
           </h3>
           {order.payments.length === 0 ? (
             <p className="text-sm text-muted-foreground">{vi ? "Chưa tính tiền" : "Not paid yet"}</p>

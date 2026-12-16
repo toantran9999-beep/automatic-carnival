@@ -92,10 +92,10 @@ export function PaymentMethodsChart({ paymentMethods, isLoading, noteFrom, liveR
               ? `${vi ? "Khớp" : "Matches"} ${scope} (${formatCurrency(liveRevenue)})`
               : gap > 0
                 ? vi
-                  ? `Thu thiếu ${formatCurrency(gap)} so với ${scope} — có đơn đã đóng mà chưa ghi lần tính tiền nào, kiểm lại ở trang Đơn hàng.`
+                  ? `Thiếu ${formatCurrency(gap)} so với ${scope} — có đơn đã đóng mà chưa ghi lần tính tiền nào, kiểm lại ở trang Đơn hàng.`
                   : `${formatCurrency(gap)} short of ${scope} — some closed orders have no payment recorded. Check the Orders page.`
                 : vi
-                  ? `Thu dư ${formatCurrency(-gap)} so với ${scope} — có đơn bị ghi thu hai lần, kiểm lại ở trang Đơn hàng.`
+                  ? `Dư ${formatCurrency(-gap)} so với ${scope} — có đơn bị tính tiền hai lần, kiểm lại ở trang Đơn hàng.`
                   : `${formatCurrency(-gap)} over ${scope} — an order was likely recorded as paid twice. Check the Orders page.`}
           </CheckLine>
         </div>

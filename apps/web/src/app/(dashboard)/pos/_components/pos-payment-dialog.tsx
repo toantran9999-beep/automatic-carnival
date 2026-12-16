@@ -266,7 +266,7 @@ function PosPaymentDialogNew({
       : null;
 
     toast.success(
-      `Đã thu ${formatCurrency(totalAmount)} · #${orderNumber} · ${shouldPrint ? "đang in hóa đơn" : "không in"}`,
+      `Đã tính tiền ${formatCurrency(totalAmount)} · #${orderNumber} · ${shouldPrint ? "đang in hóa đơn" : "không in"}`,
     );
     onOpenChange(false);
     onSuccess();
@@ -547,7 +547,7 @@ function PosPaymentDialogNew({
                 ) : (
                   <>
                     <span className="min-w-0 text-sm text-destructive">
-                      {cashCheck.short ? (lang === "vi" ? "Khách đưa thiếu, chưa thu được" : "Not enough cash yet") : ""}
+                      {cashCheck.short ? (lang === "vi" ? "Khách đưa thiếu, chưa tính tiền được" : "Not enough cash yet") : ""}
                     </span>
                     <b className="shrink-0 whitespace-nowrap text-base tabular-nums text-destructive">{cashCheck.msg}</b>
                   </>
@@ -559,7 +559,7 @@ function PosPaymentDialogNew({
           {method === "card" && (
             <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
               {lang === "vi"
-                ? "Quẹt thẻ trên máy POS ngân hàng xong rồi mới bấm thu."
+                ? "Quẹt thẻ trên máy POS ngân hàng xong rồi mới bấm Tính tiền."
                 : "Swipe on the bank terminal first, then confirm."}
             </p>
           )}

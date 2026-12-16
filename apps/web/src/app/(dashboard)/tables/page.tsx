@@ -386,7 +386,7 @@ function TablesPageNew() {
           isLoading
             ? t("common.loading")
             : lang === "vi"
-            ? `${counts.busy}/${counts.total} bàn đang dùng · ${formatCurrency(counts.waiting)} chờ thu${counts.reserved ? ` · ${counts.reserved} đã đặt` : ""}`
+            ? `${counts.busy}/${counts.total} bàn đang dùng · ${formatCurrency(counts.waiting)} chờ tính tiền${counts.reserved ? ` · ${counts.reserved} đã đặt` : ""}`
             : `${counts.busy}/${counts.total} tables in use · ${formatCurrency(counts.waiting)} to collect${counts.reserved ? ` · ${counts.reserved} reserved` : ""}`
         }
         actions={
@@ -577,7 +577,7 @@ function TablesPageNew() {
                         <StatusPill tone={tone}>
                           {overnight
                             ? lang === "vi" ? "Từ hôm trước" : "Overnight"
-                            : lang === "vi" ? "Chưa thu" : "Unpaid"}
+                            : lang === "vi" ? "Chưa tính tiền" : "Unpaid"}
                         </StatusPill>
                         {/* Đơn mang về nằm đó tới khi thu tiền, treo lâu là dấu hiệu có chuyện */}
                         {o.created_at && (

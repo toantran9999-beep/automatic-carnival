@@ -46,11 +46,11 @@ export function RecentOrdersCard({
   };
   const payPill = (o: any) =>
     o.status === "cancelled" ? null : o.payment_status === "paid" ? (
-      <Pill tone="ok">{vi ? "Đã thu" : "Paid"}</Pill>
+      <Pill tone="ok">{vi ? "Đã tính tiền" : "Paid"}</Pill>
     ) : o.payment_status === "partial" ? (
-      <Pill tone="warn">{vi ? "Thu thiếu" : "Partial"}</Pill>
+      <Pill tone="warn">{vi ? "Còn thiếu" : "Partial"}</Pill>
     ) : (
-      <Pill tone="mute">{vi ? "Chưa thu" : "Unpaid"}</Pill>
+      <Pill tone="mute">{vi ? "Chưa tính tiền" : "Unpaid"}</Pill>
     );
 
   return (
@@ -86,7 +86,7 @@ export function RecentOrdersCard({
           {/* Hàng tiêu đề chỉ hiện khi thẻ đủ rộng để thành bảng. */}
           <div
             role="row"
-            className="hidden grid-cols-[5rem_3.5rem_minmax(0,1fr)_6rem_6rem_7rem] gap-3 border-b border-border px-1 pb-2 text-xs font-semibold text-muted-foreground @[36rem]:grid"
+            className="hidden grid-cols-[5rem_3.5rem_minmax(0,1fr)_6rem_7.5rem_7rem] gap-3 border-b border-border px-1 pb-2 text-xs font-semibold text-muted-foreground @[36rem]:grid"
           >
             <span role="columnheader">{vi ? "Số phiếu" : "Ticket"}</span>
             <span role="columnheader">{vi ? "Giờ" : "Time"}</span>
@@ -99,7 +99,7 @@ export function RecentOrdersCard({
             <div
               key={o.id}
               role="row"
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-border/60 px-1 py-2.5 last:border-0 @[36rem]:grid-cols-[5rem_3.5rem_minmax(0,1fr)_6rem_6rem_7rem]"
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-border/60 px-1 py-2.5 last:border-0 @[36rem]:grid-cols-[5rem_3.5rem_minmax(0,1fr)_6rem_7.5rem_7rem]"
             >
               <span role="cell" className="font-bold tabular-nums">
                 #{o.order_number}

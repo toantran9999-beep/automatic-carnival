@@ -92,7 +92,7 @@ export function PaymentBreakdown({ rows: input }: { rows: PaymentBreakdownRow[] 
           </li>
         ))}
         <li className="flex items-center gap-2 border-t border-border pt-2 text-sm">
-          <span className="min-w-0 flex-1 font-bold">{vi ? "Tổng đã thu" : "Total collected"}</span>
+          <span className="min-w-0 flex-1 font-bold">{vi ? "Tổng đã tính tiền" : "Total collected"}</span>
           <span className="shrink-0 font-extrabold tabular-nums">{formatCurrency(total)}</span>
         </li>
       </ul>

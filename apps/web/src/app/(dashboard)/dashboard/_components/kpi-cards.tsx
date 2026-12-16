@@ -155,7 +155,7 @@ export function KpiCards({ data, isLoading }: { data?: Overview; isLoading: bool
                 {vi ? "Chờ thu" : "To collect"} {formatCurrency(today.openTablesRevenue)}
               </Pill>
             ) : (
-              <span>{vi ? "Không bàn nào chờ thu" : "Nothing to collect"}</span>
+              <span>{vi ? "Không bàn nào chờ tính tiền" : "Nothing to collect"}</span>
             )
           }
           onClick={() => setTablesOpen(true)}

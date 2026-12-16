@@ -397,7 +397,7 @@ function PendingTablesWarningDialog({
         <div className="space-y-3 text-sm">
           <p className="text-muted-foreground">
             {vi
-              ? `Hiện có ${parts.join(" và ")}, tổng cộng chưa thu:`
+              ? `Hiện có ${parts.join(" và ")}, tổng cộng chưa tính tiền:`
               : `There are ${parts.join(" and ")}, unpaid total:`}
           </p>
           <p className="text-center text-2xl font-bold text-amber-700 dark:text-amber-400">

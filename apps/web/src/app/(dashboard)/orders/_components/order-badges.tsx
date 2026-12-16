@@ -74,13 +74,13 @@ export function PayPill({ order, vi }: { order: Row; vi: boolean }) {
     const methods = (order.pay_methods ?? "").split(",").filter(Boolean);
     return (
       <Pill tone="ok">
-        {methods.length ? methods.map((m) => methodLabel(m, vi)).join(" + ") : vi ? "Đã thu" : "Paid"}
+        {methods.length ? methods.map((m) => methodLabel(m, vi)).join(" + ") : vi ? "Đã tính tiền" : "Paid"}
       </Pill>
     );
   }
   const closed = order.status === "completed";
-  if (ps === "partial") return <Pill tone={closed ? "bad" : "warn"}>{vi ? "Thu thiếu" : "Partly paid"}</Pill>;
-  return <Pill tone={closed ? "bad" : "mute"}>{vi ? "Chưa thu" : "Unpaid"}</Pill>;
+  if (ps === "partial") return <Pill tone={closed ? "bad" : "warn"}>{vi ? "Còn thiếu" : "Partly paid"}</Pill>;
+  return <Pill tone={closed ? "bad" : "mute"}>{vi ? "Chưa tính tiền" : "Unpaid"}</Pill>;
 }
 
 /** "Bàn 5" / "Mang về" / "Giao hàng". */

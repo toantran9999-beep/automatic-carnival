@@ -232,7 +232,7 @@ export function CloseShiftDialog({
             >
               {diff === 0
                 ? (vi ? "Khớp quỹ" : "Balanced")
-                : `${vi ? (diff > 0 ? "Thừa" : "Thiếu") : diff > 0 ? "Over" : "Short"}: ${formatCurrency(Math.abs(diff))}`}
+                : `${vi ? (diff > 0 ? "Dư" : "Thiếu") : diff > 0 ? "Over" : "Short"}: ${formatCurrency(Math.abs(diff))}`}
             </div>
           )}
 

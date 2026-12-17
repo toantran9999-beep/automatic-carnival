@@ -36,7 +36,7 @@ export function ShiftHistoryList() {
       <Pill tone="ok">{vi ? "Khớp" : "OK"}</Pill>
     ) : diff > 0 ? (
       <Pill tone="warn">
-        {vi ? "Thừa" : "Over"} {formatCurrency(diff)}
+        {vi ? "Dư" : "Over"} {formatCurrency(diff)}
       </Pill>
     ) : (
       <Pill tone="bad">

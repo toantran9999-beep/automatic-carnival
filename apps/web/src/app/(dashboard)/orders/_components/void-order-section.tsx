@@ -12,7 +12,7 @@ import { useAuthStore } from "@/stores/auth-store";
 import { isManagerRole } from "@/lib/roles";
 import { formatCurrency } from "@/lib/utils";
 
-const QUICK_REASONS = ["Khách đổi món", "Bấm nhầm món", "Khách không lấy nữa"];
+const QUICK_REASONS = ["Khách đổi món", "Bấm lộn món", "Khách không lấy nữa"];
 
 /**
  * Nút "Hủy đơn để nhập lại" ở cuối hộp thoại chi tiết đơn.

@@ -366,7 +366,7 @@ function ModifierDialogNew({
                   {bumped && (
                     <p className="mt-2 rounded-lg bg-muted px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                       {vi
-                        ? `Shot hạt đắt hơn hạt của ly: máy tự lấy giá cao hơn (+${fmtN(priceOf.get(bumped.id)!)} thay vì +${fmtN(bumped.price || 0)}).`
+                        ? `Shot hạt mắc hơn hạt của ly: máy tự lấy giá cao hơn (+${fmtN(priceOf.get(bumped.id)!)} thay vì +${fmtN(bumped.price || 0)}).`
                         : `Bean shot costs more than the cup's bean: higher price used (+${fmtN(priceOf.get(bumped.id)!)} instead of +${fmtN(bumped.price || 0)}).`}
                     </p>
                   )}

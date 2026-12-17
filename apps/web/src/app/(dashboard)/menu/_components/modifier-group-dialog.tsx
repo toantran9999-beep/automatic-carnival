@@ -414,7 +414,7 @@ export function ModifierGroupDialog({
                           value={mod.maxValue}
                           onChange={(e) => handleModChange(idx, "maxValue", e.target.value)}
                           placeholder="Lớn nhất"
-                          title="Đặt sát thực tế: kho chỉ trừ một lần cho mỗi đơn, gõ nhầm 130g là phải chỉnh kho tay."
+                          title="Đặt sát thực tế: kho chỉ trừ một lần cho mỗi đơn, gõ lộn 130g là phải chỉnh kho tay."
                           className="h-9 w-24"
                         />
                         <Input

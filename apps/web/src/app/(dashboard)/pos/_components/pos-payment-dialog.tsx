@@ -539,7 +539,7 @@ function PosPaymentDialogNew({
               >
                 {cashCheck.ok ? (
                   <>
-                    <span className="text-muted-foreground">{lang === "vi" ? "Tiền thừa" : "Change"}</span>
+                    <span className="text-muted-foreground">{lang === "vi" ? "Tiền thối" : "Change"}</span>
                     <b className="shrink-0 whitespace-nowrap text-[22px] tabular-nums text-accent-text">
                       {formatCurrency(cashCheck.change ?? 0)}
                     </b>

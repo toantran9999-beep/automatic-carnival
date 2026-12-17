@@ -135,7 +135,7 @@ export function KpiCards({ data, isLoading }: { data?: Overview; isLoading: bool
           sub={
             today.openTakeawayOrders > 0 ? (
               <Pill tone="warn">
-                {vi ? "Chờ thu" : "To collect"} {formatCurrency(today.openTakeawayRevenue)}
+                {vi ? "Chờ tính tiền" : "To collect"} {formatCurrency(today.openTakeawayRevenue)}
               </Pill>
             ) : (
               <span>{vi ? "Không có đơn chờ" : "None waiting"}</span>
@@ -152,7 +152,7 @@ export function KpiCards({ data, isLoading }: { data?: Overview; isLoading: bool
           sub={
             today.openTablesRevenue > 0 ? (
               <Pill tone="warn">
-                {vi ? "Chờ thu" : "To collect"} {formatCurrency(today.openTablesRevenue)}
+                {vi ? "Chờ tính tiền" : "To collect"} {formatCurrency(today.openTablesRevenue)}
               </Pill>
             ) : (
               <span>{vi ? "Không bàn nào chờ tính tiền" : "Nothing to collect"}</span>

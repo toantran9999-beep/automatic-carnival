@@ -1964,7 +1964,7 @@ function buildShiftReportHtml(data: ShiftReportData): string {
     )
     .join("");
 
-  const diffLabel = data.difference === 0 ? "Khớp" : data.difference > 0 ? "Thừa" : "Thiếu";
+  const diffLabel = data.difference === 0 ? "Khớp" : data.difference > 0 ? "Dư" : "Thiếu";
 
   return `<!DOCTYPE html>
 <html>

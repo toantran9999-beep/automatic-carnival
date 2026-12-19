@@ -389,6 +389,23 @@ export const orderQuerySchema = z.object({
   pay: z.enum(["unpaid", "cash", "card", "transfer", "yape", "plin", "other"]).optional(),
 });
 
+/**
+ * Sổ tính tiền (trang Thanh toán, Đợt 3 — 19/12/2026). Mỗi dòng là MỘT LẦN tính
+ * tiền (một khoản `payments`), không phải một đơn: đơn trả nửa tiền mặt nửa chuyển
+ * khoản ra 2 dòng. Ngày theo giờ VN như `orderQuerySchema`.
+ */
+export const paymentLedgerQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** 'other' gom cả yape/plin/other (phương thức cũ của bản gốc). */
+  method: z.enum(["cash", "card", "transfer", "other"]).optional(),
+  status: z.enum(["completed", "pending", "refunded"]).optional(),
+  /** Số phiếu hoặc mã tham chiếu (nội dung chuyển khoản). */
+  q: z.string().trim().max(60).optional(),
+});
+
 export const inventoryQuerySchema = z.object({
   categoryId: z.string().uuid().optional(),
 });

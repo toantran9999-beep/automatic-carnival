@@ -1,13 +1,12 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../types.js";
 import { zValidator } from "@hono/zod-validator";
-import { eq, and, or, inArray, desc, gte, lte, gt, sql, sum } from "drizzle-orm";
+import { eq, and, or, inArray, desc, lte, gt, sql, sum } from "drizzle-orm";
 import { db, schema } from "@restai/db";
-import { createPaymentRequestSchema, createPaymentSchema, idParamSchema } from "@restai/validators";
+import { createPaymentRequestSchema, createPaymentSchema, idParamSchema, paymentLedgerQuerySchema } from "@restai/validators";
 import { authMiddleware } from "../middleware/auth.js";
 import { tenantMiddleware, requireBranch } from "../middleware/tenant.js";
 import { requirePermission, blockLiveOps } from "../middleware/rbac.js";
-import { peruStartOfDay, peruEndOfDay } from "../lib/timezone.js";
 import { buildVietQrPayload, resolveBankBin, bankDisplayName } from "@restai/config";
 import { t } from "../lib/i18n.js";
 import type { WsPrintTransferPayload } from "@restai/types";
@@ -1760,62 +1759,6 @@ payments.use("*", authMiddleware);
 payments.use("*", tenantMiddleware);
 payments.use("*", requireBranch);
 
-// GET /summary - Daily payment summary (must be before /:id)
-//
-// ⚠️ Đòi `reports:read` chứ KHÔNG phải `payments:read`: đây là DOANH THU CẢ NGÀY
-// của quán (tổng thu, tiền mặt, thẻ, QR, tip), chỉ quản lý mới được xem. Thu ngân
-// và phục vụ đều có `payments:read` để thu tiền, nên để quyền đó là hở số tổng.
-// Các endpoint thanh toán khác giữ nguyên `payments:*` — thu ngân vẫn phải thu tiền được.
-payments.get("/summary", requirePermission("reports:read"), async (c) => {
-  const tenant = c.get("tenant") as any;
-
-  const startOfDay = peruStartOfDay();
-  const endOfDay = peruEndOfDay();
-
-  const conditions = [
-    eq(schema.payments.branch_id, tenant.branchId),
-    eq(schema.payments.organization_id, tenant.organizationId),
-    eq(schema.payments.status, "completed"),
-    gte(schema.payments.created_at, startOfDay),
-    lte(schema.payments.created_at, endOfDay),
-  ];
-
-  // Total by method
-  const byMethod = await db
-    .select({
-      method: schema.payments.method,
-      total: sum(schema.payments.amount),
-      count: sql<number>`count(*)::int`,
-    })
-    .from(schema.payments)
-    .where(and(...conditions))
-    .groupBy(schema.payments.method);
-
-  // Grand total and tip total
-  const [totals] = await db
-    .select({
-      grand_total: sum(schema.payments.amount),
-      tip_total: sum(schema.payments.tip),
-      count: sql<number>`count(*)::int`,
-    })
-    .from(schema.payments)
-    .where(and(...conditions));
-
-  return c.json({
-    success: true,
-    data: {
-      byMethod: byMethod.map((m) => ({
-        method: m.method,
-        total: Number(m.total || 0),
-        count: m.count,
-      })),
-      grandTotal: Number(totals?.grand_total || 0),
-      tipTotal: Number(totals?.tip_total || 0),
-      totalCount: totals?.count || 0,
-    },
-  });
-});
-
 /**
  * GET /bridge-status — cầu nối thông báo ngân hàng còn sống không?
  *
@@ -2382,49 +2325,108 @@ payments.get("/requests/:id", requirePermission("payments:read"), async (c) => {
   return c.json({ success: true, data: request });
 });
 
-// GET / - List payments for branch with optional filters
-payments.get("/", requirePermission("payments:read"), async (c) => {
+/**
+ * GET / — SỔ TÍNH TIỀN của chi nhánh (trang Thanh toán, Đợt 3 — 19/12/2026).
+ *
+ * Mỗi dòng = một lần tính tiền (một khoản `payments`). Trả về cả `summary` tính
+ * TRÊN CÙNG khoảng ngày (bỏ qua lọc phương thức / trạng thái / tìm) để ô tổng ở
+ * đầu trang không nhảy theo bộ lọc của danh sách.
+ *
+ * ⚠️ Ngày theo GIỜ VN ('YYYY-MM-DD' + 07:00), cùng cách với GET /orders. Bản gốc
+ * dùng `new Date(startDate)` = nửa đêm UTC = 7h sáng VN → rơi mất ca sáng.
+ * ⚠️ `reports:read` chứ không phải `payments:read`: trả về tổng tiền cả ngày của
+ * quán, thu ngân không cần xem (giống `/summary` cũ). Thu ngân vẫn còn
+ * `payments:read` cho bridge-status / requests.
+ * ⚠️ So cột enum với tham số chữ phải ép `::text` (bẫy đã dính ở GET /orders).
+ */
+payments.get("/", requirePermission("reports:read"), zValidator("query", paymentLedgerQuerySchema), async (c) => {
   const tenant = c.get("tenant") as any;
-  const method = c.req.query("method");
-  const startDate = c.req.query("startDate");
-  const endDate = c.req.query("endDate");
+  const { page, limit, startDate, endDate, method, status, q } = c.req.valid("query");
+  const P = schema.payments;
+  const O = schema.orders;
 
-  const conditions: any[] = [
-    eq(schema.payments.branch_id, tenant.branchId),
-    eq(schema.payments.organization_id, tenant.organizationId),
-  ];
+  const base: any[] = [eq(P.branch_id, tenant.branchId), eq(P.organization_id, tenant.organizationId)];
+  if (startDate) base.push(sql`${P.created_at} >= ${`${startDate}T00:00:00+07:00`}::timestamptz`);
+  if (endDate) base.push(sql`${P.created_at} < (${`${endDate}T00:00:00+07:00`}::timestamptz + interval '1 day')`);
 
-  if (method) {
-    conditions.push(eq(schema.payments.method, method as any));
+  const list: any[] = [...base];
+  if (method === "other") list.push(sql`${P.method}::text NOT IN ('cash', 'card', 'transfer')`);
+  else if (method) list.push(sql`${P.method}::text = ${method}`);
+  if (status) list.push(sql`${P.status}::text = ${status}`);
+  if (q) {
+    const term = q.replace(/^#/, "").trim();
+    const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+    if (/^\d{1,6}$/.test(term)) {
+      // Gõ "7" vẫn ra phiếu "07" (số phiếu đếm theo ca, có số 0 đầu).
+      list.push(or(inArray(O.order_number, [term, term.padStart(2, "0")]), sql`${P.reference} ILIKE ${like}`));
+    } else {
+      list.push(or(sql`${O.order_number} = ${term}`, sql`${P.reference} ILIKE ${like}`));
+    }
   }
-  if (startDate) {
-    conditions.push(gte(schema.payments.created_at, new Date(startDate)));
-  }
-  if (endDate) {
-    conditions.push(lte(schema.payments.created_at, new Date(endDate)));
-  }
 
-  const result = await db
-    .select({
-      id: schema.payments.id,
-      order_id: schema.payments.order_id,
-      organization_id: schema.payments.organization_id,
-      branch_id: schema.payments.branch_id,
-      method: schema.payments.method,
-      amount: schema.payments.amount,
-      reference: schema.payments.reference,
-      tip: schema.payments.tip,
-      status: schema.payments.status,
-      created_at: schema.payments.created_at,
-      order_number: schema.orders.order_number,
-    })
-    .from(schema.payments)
-    .leftJoin(schema.orders, eq(schema.payments.order_id, schema.orders.id))
-    .where(and(...conditions))
-    .orderBy(desc(schema.payments.created_at))
-    .limit(100);
+  const where = and(...list);
+  const [rows, countRow, byMethod] = await Promise.all([
+    db
+      .select({
+        id: P.id,
+        order_id: P.order_id,
+        method: P.method,
+        amount: P.amount,
+        tip: P.tip,
+        reference: P.reference,
+        status: P.status,
+        created_at: P.created_at,
+        order_number: O.order_number,
+        order_type: O.type,
+        order_status: O.status,
+        order_total: O.total,
+        table_number: schema.tables.number,
+      })
+      .from(P)
+      .leftJoin(O, eq(P.order_id, O.id))
+      .leftJoin(schema.tableSessions, eq(O.table_session_id, schema.tableSessions.id))
+      .leftJoin(schema.tables, eq(schema.tableSessions.table_id, schema.tables.id))
+      .where(where)
+      .orderBy(desc(P.created_at))
+      .limit(limit)
+      .offset((page - 1) * limit),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(P)
+      .leftJoin(O, eq(P.order_id, O.id))
+      .where(where),
+    // Ô tổng: CÙNG khoảng ngày, mọi phương thức, tách theo trạng thái.
+    db
+      .select({
+        method: sql<string>`${P.method}::text`,
+        status: sql<string>`${P.status}::text`,
+        total: sql<number>`COALESCE(SUM(${P.amount}), 0)::bigint`,
+        tip: sql<number>`COALESCE(SUM(${P.tip}), 0)::bigint`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(P)
+      .where(and(...base))
+      .groupBy(P.method, P.status),
+  ]);
 
-  return c.json({ success: true, data: result });
+  const total = countRow[0]?.count ?? 0;
+  const completed = byMethod.filter((m) => m.status === "completed");
+  return c.json({
+    success: true,
+    data: {
+      payments: rows,
+      pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+      summary: {
+        byMethod: completed.map((m) => ({ method: m.method, total: Number(m.total), count: m.count })),
+        grandTotal: completed.reduce((s, m) => s + Number(m.total), 0),
+        totalCount: completed.reduce((s, m) => s + m.count, 0),
+        tipTotal: completed.reduce((s, m) => s + Number(m.tip), 0),
+        refundedTotal: byMethod.filter((m) => m.status === "refunded").reduce((s, m) => s + Number(m.total), 0),
+        refundedCount: byMethod.filter((m) => m.status === "refunded").reduce((s, m) => s + m.count, 0),
+        pendingCount: byMethod.filter((m) => m.status === "pending").reduce((s, m) => s + m.count, 0),
+      },
+    },
+  });
 });
 
 // POST / - Create payment (supports partial payments)

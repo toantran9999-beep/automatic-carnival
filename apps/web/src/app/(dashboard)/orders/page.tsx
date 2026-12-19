@@ -7,8 +7,6 @@ import { NativeSelect } from "@restai/ui/components/select";
 import { DatePicker } from "@restai/ui/components/date-picker";
 import { Dialog, DialogContent, DialogTitle } from "@restai/ui/components/dialog";
 import { useOrders, useUpdateOrderStatus, type OrderDetail as OrderDetailData, type OrderListRow } from "@/hooks/use-orders";
-import { useOrgSettings, useBranchSettings } from "@/hooks/use-settings";
-import { usePrintReceipt } from "@/components/print-ticket";
 import { apiFetch } from "@/lib/fetcher";
 import { PageHeader } from "@/components/page-header";
 import { SearchInput } from "@/components/search-input";
@@ -20,6 +18,7 @@ import { useAuthStore } from "@/stores/auth-store";
 import { useTranslation } from "@/stores/lang-store";
 import { OrdersTable } from "./_components/orders-table";
 import { OrderDetailBody, type OrderDetailActions } from "./_components/order-detail";
+import { usePrintOrderReceipt } from "./_components/use-print-order-receipt";
 import { PaymentDialog } from "../payments/_components/payment-dialog";
 import { toast } from "sonner";
 
@@ -152,9 +151,7 @@ function OrdersPageInner() {
   });
 
   const updateStatus = useUpdateOrderStatus();
-  const { data: orgSettings } = useOrgSettings();
-  const { data: branchSettings } = useBranchSettings();
-  const printReceipt = usePrintReceipt();
+  const handlePrintReceipt = usePrintOrderReceipt();
 
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => {
     setFilters((f) => ({ ...f, [key]: value }));
@@ -165,31 +162,6 @@ function OrdersPageInner() {
     setSearch("");
     setQ("");
     setPage(1);
-  };
-
-  const handlePrintReceipt = async (order: OrderDetailData) => {
-    const org = orgSettings as any;
-    const branch = branchSettings as any;
-    printReceipt({
-      businessName: org?.name || "TODA",
-      ruc: org?.settings?.ruc || undefined,
-      address: branch?.address || undefined,
-      orderNumber: order.order_number || order.id,
-      createdAt: order.created_at || new Date().toISOString(),
-      items: order.items.map((i) => ({
-        name: i.name,
-        quantity: i.quantity,
-        unit_price: i.unit_price,
-        total: i.total,
-        // Không có dòng này thì hóa đơn in ra `unit_price` (giá gốc) mà tổng lại
-        // là giá đã trừ tùy chọn — hai con số vênh nhau trên cùng tờ giấy.
-        modifiers: (i.modifiers ?? []) as any,
-      })),
-      subtotal: order.subtotal ?? 0,
-      tax: order.tax ?? 0,
-      total: order.total ?? 0,
-      customerName: order.customer_name || undefined,
-    });
   };
 
   /**

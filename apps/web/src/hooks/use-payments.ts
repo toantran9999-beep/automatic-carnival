@@ -2,10 +2,60 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/fetcher";
 
-export function usePayments() {
+export interface PaymentLedgerFilters {
+  page: number;
+  limit: number;
+  /** Ngày giờ VN 'YYYY-MM-DD'. */
+  startDate?: string;
+  endDate?: string;
+  method?: "cash" | "card" | "transfer" | "other";
+  status?: "completed" | "pending" | "refunded";
+  q?: string;
+}
+
+export interface PaymentLedgerRow {
+  id: string;
+  order_id: string;
+  method: string;
+  /** XU. */
+  amount: number;
+  tip: number;
+  reference: string | null;
+  status: "completed" | "pending" | "refunded";
+  created_at: string;
+  order_number: string | null;
+  order_type: string | null;
+  order_status: string | null;
+  order_total: number | null;
+  table_number: number | null;
+}
+
+export interface PaymentLedger {
+  payments: PaymentLedgerRow[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+  summary: {
+    byMethod: { method: string; total: number; count: number }[];
+    grandTotal: number;
+    totalCount: number;
+    tipTotal: number;
+    refundedTotal: number;
+    refundedCount: number;
+    pendingCount: number;
+  };
+}
+
+/**
+ * Sổ tính tiền (trang Thanh toán). Giữ dữ liệu cũ khi đổi bộ lọc để bảng không
+ * nháy trắng; tự làm mới 15 giây một lần (trang xem, không phải màn quầy).
+ */
+export function usePaymentLedger(f: PaymentLedgerFilters) {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") params.set(k, String(v));
   return useQuery({
-    queryKey: ["payments"],
-    queryFn: () => apiFetch("/api/payments"),
+    queryKey: ["payments", "ledger", f],
+    queryFn: () => apiFetch(`/api/payments?${params.toString()}`) as Promise<PaymentLedger>,
+    placeholderData: (prev) => prev,
+    refetchInterval: 15000,
   });
 }
 
@@ -80,13 +130,6 @@ export function useBridgeStatus(enabled = false) {
     // Cầu nối chết là chuyện của cả quán, không phải của riêng hộp thoại này —
     // mở hộp thoại khác trong vòng 1 phút thì dùng lại kết quả cũ.
     staleTime: 30000,
-  });
-}
-
-export function usePaymentSummary() {
-  return useQuery({
-    queryKey: ["payments", "summary"],
-    queryFn: () => apiFetch("/api/payments/summary"),
   });
 }
 

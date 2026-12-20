@@ -24,6 +24,7 @@ import {
 import { toast } from "sonner";
 import { useTranslation } from "@/stores/lang-store";
 import { modifierLabel } from "@restai/config";
+import { SquareButton } from "./menu-shared";
 
 interface NewModifierRow {
   name: string;
@@ -222,7 +223,7 @@ export function ModifierGroupDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEdit ? t("menu.editModifierGroup") : t("menu.addModifierGroup")}
@@ -286,29 +287,15 @@ export function ModifierGroupDialog({
                 {existing.map((mod: any, idx: number) => (
                   <div
                     key={mod.id}
-                    className="flex items-center justify-between rounded-md border border-border bg-muted/30 px-2 py-2"
+                    className="flex items-center justify-between rounded-md border border-border bg-muted/30 px-1 py-0.5"
                   >
-                    <div className="flex items-center gap-1">
-                      <div className="flex flex-col">
-                        <button
-                          type="button"
-                          onClick={() => moveExisting(idx, -1)}
-                          disabled={idx === 0}
-                          className="text-muted-foreground hover:text-foreground disabled:opacity-30 leading-none"
-                          title="Lên"
-                        >
-                          <ChevronUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveExisting(idx, 1)}
-                          disabled={idx === existing.length - 1}
-                          className="text-muted-foreground hover:text-foreground disabled:opacity-30 leading-none"
-                          title="Xuống"
-                        >
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                    <div className="flex min-w-0 items-center gap-1">
+                      <SquareButton label="Đưa lên" disabled={idx === 0} onClick={() => moveExisting(idx, -1)}>
+                        <ChevronUp className="h-4 w-4" />
+                      </SquareButton>
+                      <SquareButton label="Đưa xuống" disabled={idx === existing.length - 1} onClick={() => moveExisting(idx, 1)}>
+                        <ChevronDown className="h-4 w-4" />
+                      </SquareButton>
                       <span className="text-sm ml-1">{mod.name}</span>
                       {idx === 0 && (
                         <span className="text-[10px] text-accent-text font-medium ml-1">(mặc định)</span>
@@ -321,11 +308,12 @@ export function ModifierGroupDialog({
                     </div>
                     <button
                       type="button"
+                      aria-label={`Xóa ${mod.name}`}
                       onClick={() => handleDeleteExistingModifier(mod.id)}
-                      className="text-muted-foreground hover:text-destructive transition-colors shrink-0"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
                       disabled={deleteModifier.isPending}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
                 ))}
@@ -364,8 +352,9 @@ export function ModifierGroupDialog({
                     {newModifiers.length > 1 && (
                       <button
                         type="button"
+                        aria-label="Bỏ dòng này"
                         onClick={() => handleRemoveRow(idx)}
-                        className="text-muted-foreground hover:text-destructive shrink-0"
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -379,7 +368,7 @@ export function ModifierGroupDialog({
                         key={kind}
                         type="button"
                         onClick={() => handleModChange(idx, "inputType", kind)}
-                        className={`h-8 rounded-md border px-2.5 text-xs font-medium transition-colors ${
+                        className={`h-9 tap-44 rounded-md border px-3 text-sm font-medium transition-colors ${
                           mod.inputType === kind
                             ? "border-primary bg-primary/10 text-accent-text"
                             : "border-border text-muted-foreground hover:border-primary/40"

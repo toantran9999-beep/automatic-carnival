@@ -1,322 +1,233 @@
 "use client";
 
-import { useState } from "react";
-import { Button } from "@restai/ui/components/button";
-import { Badge } from "@restai/ui/components/badge";
-import {
-  Plus,
-  Edit,
-  Trash2,
-  Settings2,
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  ChevronDown as ChevronDownIcon,
-} from "lucide-react";
-import { formatCurrency } from "@/lib/utils";
-import {
-  useModifierGroups,
-  useDeleteModifierGroup,
-  useUpdateModifier,
-  useUpdateModifierGroup,
-} from "@/hooks/use-menu";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ChevronDown, ChevronUp, Edit, Plus, Trash2 } from "lucide-react";
+import { Button } from "@restai/ui/components/button";
+import { ActionsMenu, type ActionItem } from "@/components/actions-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { useTranslation } from "@/stores/lang-store";
+import { useDeleteModifierGroup, useModifierGroups, useUpdateModifierGroup } from "@/hooks/use-menu";
+import { cn } from "@/lib/utils";
 import { ModifierGroupDialog } from "./modifier-group-dialog";
+import { SquareButton, deltaText, numericRange } from "./menu-shared";
 
-function Skeleton({ className }: { className?: string }) {
-  return (
-    <div className={`animate-pulse bg-muted rounded ${className ?? ""}`} />
-  );
-}
-
-export function ModifierGroupsPanel() {
+/**
+ * Tab "Tùy chọn" — mỗi nhóm một thẻ, lựa chọn hiện sẵn (không phải bấm mở).
+ *
+ * Chỉ đổi cách HIỂN THỊ. Logic nhóm tùy chọn / cộng trừ tiền là của anh Toàn —
+ * thêm, sửa, xoá lựa chọn vẫn đi qua `ModifierGroupDialog` như cũ. Đổi thứ tự
+ * lựa chọn trong nhóm: mở "Sửa nhóm" (đã có ↑ ↓ ở đó).
+ *
+ * "Dùng cho N món" đếm từ bảng nhóm-theo-món mà màn Bán hàng đã tải sẵn, không
+ * gọi thêm API.
+ */
+export function ModifierGroupsPanel({
+  vi,
+  groupsByItem,
+}: {
+  vi: boolean;
+  groupsByItem: Record<string, any[]> | undefined;
+}) {
   const { data: groups, isLoading } = useModifierGroups();
   const deleteGroup = useDeleteModifierGroup();
-  const updateModifier = useUpdateModifier();
   const updateGroup = useUpdateModifierGroup();
-  const { t } = useTranslation();
 
   const [editGroup, setEditGroup] = useState<any>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<any>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [movingModifierId, setMovingModifierId] = useState<string | null>(null);
-  const [movingGroupId, setMovingGroupId] = useState<string | null>(null);
+  const [movingId, setMovingId] = useState<string | null>(null);
 
-  const groupList: any[] = [...(groups ?? [])].sort(
-    (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name)
+  const groupList: any[] = useMemo(
+    () =>
+      [...((groups as any[]) ?? [])].sort(
+        (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || String(a.name).localeCompare(String(b.name), "vi"),
+      ),
+    [groups],
   );
 
-  const handleMoveGroup = async (idx: number, dir: -1 | 1) => {
-    const targetIdx = idx + dir;
-    if (targetIdx < 0 || targetIdx >= groupList.length) return;
+  const usage = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const list of Object.values(groupsByItem ?? {})) {
+      for (const g of list) m.set(g.id, (m.get(g.id) ?? 0) + 1);
+    }
+    return m;
+  }, [groupsByItem]);
+
+  const move = async (idx: number, dir: -1 | 1) => {
+    const j = idx + dir;
+    if (j < 0 || j >= groupList.length) return;
     const next = [...groupList];
-    [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
-    setMovingGroupId(next[targetIdx].id);
+    [next[idx], next[j]] = [next[j], next[idx]];
+    setMovingId(groupList[idx].id);
     try {
       await Promise.all(
         next.map((g, order) =>
-          (g.sort_order ?? 0) === order
-            ? Promise.resolve()
-            : updateGroup.mutateAsync({ id: g.id, sortOrder: order })
-        )
+          (g.sort_order ?? 0) === order ? Promise.resolve() : updateGroup.mutateAsync({ id: g.id, sortOrder: order }),
+        ),
       );
     } catch (err: any) {
-      toast.error(err.message || t("menu.saveError"));
+      toast.error(err?.message || (vi ? "Lưu thứ tự không được" : "Could not save order"));
     } finally {
-      setMovingGroupId(null);
+      setMovingId(null);
     }
   };
-
-  const sortedModifiers = (modifiers: any[]) =>
-    [...modifiers].sort(
-      (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name)
-    );
 
   const handleDelete = async () => {
     if (!confirmDelete) return;
     try {
       await deleteGroup.mutateAsync(confirmDelete.id);
-      toast.success(t("menu.deleteSuccess"));
+      toast.success(vi ? "Đã xóa nhóm" : "Group deleted");
+      setConfirmDelete(null);
     } catch (err: any) {
-      toast.error(err.message || t("menu.deleteError"));
-    }
-    setConfirmDelete(null);
-  };
-
-  const handleMoveModifier = async (modifiers: any[], idx: number, dir: -1 | 1) => {
-    const ordered = sortedModifiers(modifiers);
-    const targetIdx = idx + dir;
-    if (targetIdx < 0 || targetIdx >= ordered.length) return;
-
-    const next = [...ordered];
-    [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
-    setMovingModifierId(next[targetIdx].id);
-
-    try {
-      await Promise.all(
-        next.map((mod, order) =>
-          (mod.sort_order ?? 0) === order
-            ? Promise.resolve()
-            : updateModifier.mutateAsync({ id: mod.id, sortOrder: order })
-        )
-      );
-    } catch (err: any) {
-      toast.error(err.message || t("menu.saveError"));
-    } finally {
-      setMovingModifierId(null);
+      toast.error(err?.message || (vi ? "Xóa không được" : "Delete failed"));
     }
   };
 
   if (isLoading) {
     return (
-      <div className="space-y-3">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <Skeleton key={i} className="h-16" />
+      <div className="grid gap-3 @[48rem]:grid-cols-2">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="h-32 animate-pulse rounded-2xl bg-muted" />
         ))}
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          {groupList.length} {t("menu.modifierGroups")}
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+          {vi
+            ? "Thứ tự nhóm ở đây là thứ tự hỏi khi bấm món. Lựa chọn đầu tiên của mỗi nhóm là mặc định."
+            : "Group order here is the order asked on the POS. The first option is the default."}
         </p>
-        <Button size="sm" onClick={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4 mr-2" />
-          {t("menu.addModifierGroup")}
+        <Button onClick={() => setCreateOpen(true)}>
+          <Plus className="h-4 w-4" />
+          {vi ? "Thêm nhóm" : "Add group"}
         </Button>
       </div>
 
       {groupList.length === 0 ? (
-        <div className="text-center py-12 border border-dashed border-border rounded-lg">
-          <Settings2 className="h-8 w-8 mx-auto text-muted-foreground mb-3" />
-          <p className="text-sm text-muted-foreground mb-3">
-            {t("menu.noGroups")}
-          </p>
-          <p className="text-xs text-muted-foreground mb-4">
-            {t("menu.createGroupDesc", "Create modifier group with options. E.g. Size, Sauce")}
-          </p>
-          <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus className="h-4 w-4 mr-2" />
-            {t("menu.addModifierGroup")}
-          </Button>
+        <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+          {vi ? "Chưa có nhóm tùy chọn nào (vd: Đường, Đá, Size)." : "No option groups yet."}
         </div>
       ) : (
-        <div className="space-y-2">
-          {groupList.map((group: any, gidx: number) => {
-            const isExpanded = expandedId === group.id;
-            const modifiers: any[] = sortedModifiers(group.modifiers ?? []);
-            return (
-              <div
-                key={group.id}
-                className="rounded-lg border border-border bg-card overflow-hidden"
-              >
-                {/* Group header */}
-                <div
-                  className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-muted/50 transition-colors"
-                  onClick={() =>
-                    setExpandedId(isExpanded ? null : group.id)
-                  }
-                >
-                  <div className="flex items-center gap-3">
-                    {isExpanded ? (
-                      <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                    ) : (
-                      <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                    )}
-                    <div>
-                      <p className="text-sm font-medium">{group.name}</p>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-[11px] text-muted-foreground">
-                          {modifiers.length} {t("menu.modifiers")}
-                        </span>
-                        <span className="text-[11px] text-muted-foreground">
-                          Min: {group.min_selections} / Max:{" "}
-                          {group.max_selections}
-                        </span>
-                        {group.is_required && (
-                          <Badge
-                            variant="secondary"
-                            className="text-[9px] px-1.5 py-0"
-                          >
-                            {t("menu.required")}
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <div
-                    className="flex items-center gap-1"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {/* Đổi thứ tự nhóm */}
-                    <div className="flex flex-col mr-1">
-                      <button
-                        type="button"
-                        onClick={() => handleMoveGroup(gidx, -1)}
-                        disabled={gidx === 0 || movingGroupId === group.id}
-                        className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed"
-                        title="Đưa nhóm lên"
-                      >
-                        <ChevronUp className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleMoveGroup(gidx, 1)}
-                        disabled={gidx === groupList.length - 1 || movingGroupId === group.id}
-                        className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed"
-                        title="Đưa nhóm xuống"
-                      >
-                        <ChevronDownIcon className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 w-7 p-0"
+        <div className="@container">
+          <ol className="grid gap-3 @[48rem]:grid-cols-2">
+            {groupList.map((group, gidx) => {
+              const mods: any[] = [...(group.modifiers ?? [])].sort(
+                (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || String(a.name).localeCompare(String(b.name), "vi"),
+              );
+              const used = usage.get(group.id) ?? 0;
+              const actions: ActionItem[] = [
+                { key: "edit", label: vi ? "Sửa nhóm" : "Edit group", icon: Edit, onSelect: () => setEditGroup(group) },
+                {
+                  key: "delete",
+                  label: vi ? "Xóa nhóm" : "Delete group",
+                  icon: Trash2,
+                  destructive: true,
+                  onSelect: () => setConfirmDelete({ ...group, used }),
+                },
+              ];
+              const pick =
+                group.max_selections > 1
+                  ? vi ? `chọn ${group.min_selections}–${group.max_selections}` : `pick ${group.min_selections}–${group.max_selections}`
+                  : vi ? "chọn 1" : "pick 1";
+              return (
+                <li key={group.id} className="flex flex-col rounded-2xl border border-border bg-card shadow-sm">
+                  <div className="flex items-start gap-2 px-3 pb-1 pt-2">
+                    <span className="mt-2.5 w-5 shrink-0 text-center text-sm font-semibold tabular-nums text-muted-foreground">
+                      {gidx + 1}
+                    </span>
+                    <button
+                      type="button"
                       onClick={() => setEditGroup(group)}
+                      className="min-w-0 flex-1 rounded-md py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <Edit className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 w-7 p-0"
-                      onClick={() => setConfirmDelete(group)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Expanded modifiers */}
-                {isExpanded && modifiers.length > 0 && (
-                  <div className="border-t border-border bg-muted/20 px-4 py-2">
-                    <div className="space-y-1">
-                      {modifiers.map((mod: any, idx: number) => (
-                        <div
-                          key={mod.id}
-                          className="flex items-center justify-between py-1.5 text-sm"
+                      <p className="font-semibold">{group.name}</p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 py-0.5 font-semibold",
+                            group.is_required ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-muted",
+                          )}
                         >
-                          <div className="flex items-center gap-2">
-                            <div className="flex items-center gap-0.5">
-                              <button
-                                type="button"
-                                onClick={() => handleMoveModifier(modifiers, idx, -1)}
-                                disabled={idx === 0 || movingModifierId === mod.id}
-                                className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
-                                title="Đưa lên"
-                              >
-                                <ChevronUp className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleMoveModifier(modifiers, idx, 1)}
-                                disabled={idx === modifiers.length - 1 || movingModifierId === mod.id}
-                                className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
-                                title="Đưa xuống"
-                              >
-                                <ChevronDownIcon className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                            <span>{mod.name}</span>
-                            {idx === 0 && mod.input_type !== "number" && (
-                              <Badge variant="outline" className="h-4 px-1 text-[9px]">
-                                Mặc định
-                              </Badge>
-                            )}
-                            {mod.input_type === "number" && (
-                              <Badge variant="outline" className="h-4 px-1 text-[9px]">
-                                Nhập số
-                              </Badge>
-                            )}
-                          </div>
-                          <span className="text-muted-foreground">
-                            {/* Mục gõ số: cho thấy khoảng hợp lệ thay vì ô giá — giá
-                                của nó gần như luôn là 0, còn khoảng mới là thứ cần soi. */}
-                            {mod.input_type === "number"
-                              ? [
-                                  mod.min_value != null && mod.max_value != null
-                                    ? `${parseFloat(mod.min_value)}–${parseFloat(mod.max_value)}`
-                                    : null,
-                                  mod.unit || null,
-                                ]
-                                  .filter(Boolean)
-                                  .join(" ") || t("menu.free", "Free")
-                              : mod.price > 0
-                                ? `+${formatCurrency(mod.price)}`
-                                : t("menu.free", "Free")}
-                          </span>
-                        </div>
-                      ))}
+                          {group.is_required ? (vi ? "Bắt buộc" : "Required") : vi ? "Không bắt buộc" : "Optional"}
+                        </span>
+                        <span>{pick}</span>
+                        <span>·</span>
+                        <span>
+                          {used > 0 ? (vi ? `dùng cho ${used} món` : `used by ${used} items`) : vi ? "chưa gắn món nào" : "not linked"}
+                        </span>
+                      </p>
+                    </button>
+                    <div className="flex shrink-0 items-center">
+                      <SquareButton
+                        label={vi ? `Đưa nhóm ${group.name} lên` : "Move up"}
+                        disabled={gidx === 0 || movingId !== null}
+                        onClick={() => move(gidx, -1)}
+                      >
+                        <ChevronUp className="h-5 w-5" />
+                      </SquareButton>
+                      <SquareButton
+                        label={vi ? `Đưa nhóm ${group.name} xuống` : "Move down"}
+                        disabled={gidx === groupList.length - 1 || movingId !== null}
+                        onClick={() => move(gidx, 1)}
+                      >
+                        <ChevronDown className="h-5 w-5" />
+                      </SquareButton>
+                      <ActionsMenu label={`${vi ? "Thao tác" : "Actions"} — ${group.name}`} items={actions} />
                     </div>
                   </div>
-                )}
-                {isExpanded && modifiers.length === 0 && (
-                  <div className="border-t border-border bg-muted/20 px-4 py-3">
-                    <p className="text-xs text-muted-foreground text-center">
-                      {t("menu.noGroups", "No groups found")}
-                    </p>
+
+                  <div className="flex flex-wrap gap-1.5 border-t border-border px-3 py-2.5">
+                    {mods.length === 0 ? (
+                      <span className="text-xs text-muted-foreground">{vi ? "Chưa có lựa chọn nào" : "No options"}</span>
+                    ) : (
+                      mods.map((m, i) => {
+                        const isDefault = i === 0 && m.input_type !== "number";
+                        const extra =
+                          m.input_type === "number"
+                            ? `${vi ? "gõ số" : "number"}${numericRange(m) ? ` ${numericRange(m)}` : ""}`
+                            : deltaText(m.price);
+                        return (
+                          <span
+                            key={m.id}
+                            className={cn(
+                              "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-sm",
+                              isDefault ? "border-primary/50 bg-primary/5" : "border-border",
+                              m.is_available === false && "opacity-50 line-through",
+                            )}
+                          >
+                            {m.name}
+                            {extra && (
+                              <span
+                                className={cn(
+                                  "text-xs tabular-nums",
+                                  m.input_type !== "number" && m.price < 0
+                                    ? "text-emerald-700 dark:text-emerald-400"
+                                    : "text-muted-foreground",
+                                )}
+                              >
+                                {extra}
+                              </span>
+                            )}
+                            {isDefault && (
+                              <span className="text-[11px] font-semibold text-accent-text">{vi ? "mặc định" : "default"}</span>
+                            )}
+                          </span>
+                        );
+                      })
+                    )}
                   </div>
-                )}
-              </div>
-            );
-          })}
+                </li>
+              );
+            })}
+          </ol>
         </div>
       )}
 
-      {/* Dialogs */}
-      {createOpen && (
-        <ModifierGroupDialog
-          open={createOpen}
-          onOpenChange={setCreateOpen}
-        />
-      )}
+      {createOpen && <ModifierGroupDialog open={createOpen} onOpenChange={setCreateOpen} />}
       {editGroup && (
         <ModifierGroupDialog
           open={!!editGroup}
@@ -328,12 +239,19 @@ export function ModifierGroupsPanel() {
       )}
       {confirmDelete && (
         <ConfirmDialog
-          open={!!confirmDelete}
-          onOpenChange={(v) => {
-            if (!v) setConfirmDelete(null);
-          }}
-          title={t("menu.confirmDeleteTitle")}
-          description={t("menu.confirmDeleteDesc")}
+          open
+          onOpenChange={(v) => !v && setConfirmDelete(null)}
+          title={vi ? `Xóa nhóm “${confirmDelete.name}”?` : `Delete “${confirmDelete.name}”?`}
+          description={
+            confirmDelete.used > 0
+              ? vi
+                ? `Nhóm đang gắn với ${confirmDelete.used} món — xóa xong các món đó sẽ KHÔNG còn hỏi “${confirmDelete.name}” khi bán. Không lấy lại được.`
+                : `Linked to ${confirmDelete.used} items. This cannot be undone.`
+              : vi
+                ? "Nhóm chưa gắn món nào. Xóa xong không lấy lại được."
+                : "Not linked to any item. This cannot be undone."
+          }
+          confirmLabel={vi ? "Xóa nhóm" : "Delete"}
           onConfirm={handleDelete}
           loading={deleteGroup.isPending}
         />

@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { useTranslation } from "@/stores/lang-store";
 import { ImageUploadButton } from "./image-upload-button";
+import { ItemThumb } from "./menu-shared";
 
 export function CategoryDialog({
   open,
@@ -95,11 +96,14 @@ export function CategoryDialog({
           </div>
           <div className="space-y-2">
             <Label>{t("menu.image")}</Label>
+            <div className="flex flex-wrap items-center gap-3">
+            <ItemThumb url={imageUrl || null} className="h-14 w-14" />
             <ImageUploadButton
               currentUrl={imageUrl || null}
               onUploaded={(url) => setImageUrl(url)}
               uploadType="category"
             />
+            </div>
           </div>
           <DialogFooter>
             <Button

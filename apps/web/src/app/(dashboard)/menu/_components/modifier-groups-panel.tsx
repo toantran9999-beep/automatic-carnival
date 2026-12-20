@@ -98,8 +98,8 @@ export function ModifierGroupsPanel({
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-sm text-muted-foreground">
           {vi
-            ? "Thứ tự nhóm ở đây là thứ tự hỏi khi bấm món. Lựa chọn đầu tiên của mỗi nhóm là mặc định."
-            : "Group order here is the order asked on the POS. The first option is the default."}
+            ? "Thứ tự nhóm ở đây là thứ tự hỏi khi bấm món. Không bấm gì = pha theo công thức chuẩn; chỉ nhóm Bắt buộc mới tự chọn sẵn lựa chọn đầu."
+            : "Group order here is the order asked on the POS. Only required groups pre-select their first option."}
         </p>
         <Button onClick={() => setCreateOpen(true)}>
           <Plus className="h-4 w-4" />
@@ -129,10 +129,18 @@ export function ModifierGroupsPanel({
                   onSelect: () => setConfirmDelete({ ...group, used }),
                 },
               ];
+              // "Chọn tối thiểu" chỉ có tác dụng khi nhóm bắt buộc (modifier-dialog bỏ qua min ở nhóm tự chọn).
               const pick =
                 group.max_selections > 1
-                  ? vi ? `chọn ${group.min_selections}–${group.max_selections}` : `pick ${group.min_selections}–${group.max_selections}`
+                  ? group.is_required
+                    ? vi ? `chọn ${Math.max(1, group.min_selections)}–${group.max_selections}` : `pick ${Math.max(1, group.min_selections)}–${group.max_selections}`
+                    : vi ? `chọn tối đa ${group.max_selections}` : `up to ${group.max_selections}`
                   : vi ? "chọn 1" : "pick 1";
+              // Màn Bán hàng CHỈ tự chọn sẵn lựa chọn đầu (còn bán) khi nhóm bắt buộc + chọn 1.
+              const autoPickId =
+                group.is_required && group.max_selections === 1
+                  ? mods.find((m) => m.is_available !== false && m.input_type !== "number")?.id
+                  : undefined;
               return (
                 <li key={group.id} className="flex flex-col rounded-2xl border border-border bg-card shadow-sm">
                   <div className="flex items-start gap-2 px-3 pb-1 pt-2">
@@ -184,8 +192,8 @@ export function ModifierGroupsPanel({
                     {mods.length === 0 ? (
                       <span className="text-xs text-muted-foreground">{vi ? "Chưa có lựa chọn nào" : "No options"}</span>
                     ) : (
-                      mods.map((m, i) => {
-                        const isDefault = i === 0 && m.input_type !== "number";
+                      mods.map((m) => {
+                        const isDefault = m.id === autoPickId;
                         const extra =
                           m.input_type === "number"
                             ? `${vi ? "gõ số" : "number"}${numericRange(m) ? ` ${numericRange(m)}` : ""}`
@@ -213,7 +221,7 @@ export function ModifierGroupsPanel({
                               </span>
                             )}
                             {isDefault && (
-                              <span className="text-[11px] font-semibold text-accent-text">{vi ? "mặc định" : "default"}</span>
+                              <span className="text-[11px] font-semibold text-accent-text">{vi ? "tự chọn sẵn" : "pre-selected"}</span>
                             )}
                           </span>
                         );

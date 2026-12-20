@@ -297,8 +297,9 @@ export function ModifierGroupDialog({
                         <ChevronDown className="h-4 w-4" />
                       </SquareButton>
                       <span className="text-sm ml-1">{mod.name}</span>
-                      {idx === 0 && (
-                        <span className="text-[10px] text-accent-text font-medium ml-1">(mặc định)</span>
+                      {/* Màn Bán hàng chỉ tự chọn sẵn mục đầu khi nhóm bắt buộc + chọn 1. */}
+                      {idx === 0 && isRequired && maxSel === "1" && (
+                        <span className="text-[10px] text-accent-text font-medium ml-1">(tự chọn sẵn)</span>
                       )}
                       {mod.price !== 0 && (
                         <span className={`text-xs font-medium ml-1 ${mod.price > 0 ? "text-muted-foreground" : "text-emerald-600 dark:text-emerald-400"}`}>

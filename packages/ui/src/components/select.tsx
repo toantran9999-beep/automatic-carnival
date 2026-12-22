@@ -9,7 +9,23 @@ import { cn } from "../utils";
 // Radix UI Select (shadcn/ui style)
 // ---------------------------------------------------------------------------
 
-const Select = SelectPrimitive.Root;
+/**
+ * ⚠️ Chặn `onValueChange("")` do chính Radix tự phát (KHÔNG phải người dùng chọn).
+ *
+ * Trong <form>, Radix dựng kèm một <select> ẩn; khi `value` đổi sang giá trị nạp từ máy
+ * chủ mà <option> tương ứng chưa kịp có, <select> ẩn rơi về "" và Radix báo ngược ra
+ * "người dùng vừa chọn rỗng". Hậu quả đã gặp (22/12/2026): mở công thức món rồi bấm Lưu,
+ * không sửa gì, là mất nguyên liệu đầu tiên. Radix cấm SelectItem mang value rỗng nên
+ * bỏ qua "" không chặn nhầm lựa chọn thật nào.
+ */
+function Select({ onValueChange, ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
+  return (
+    <SelectPrimitive.Root
+      {...props}
+      onValueChange={onValueChange && ((v) => { if (v !== "") onValueChange(v); })}
+    />
+  );
+}
 const SelectGroup = SelectPrimitive.Group;
 const SelectValue = SelectPrimitive.Value;
 

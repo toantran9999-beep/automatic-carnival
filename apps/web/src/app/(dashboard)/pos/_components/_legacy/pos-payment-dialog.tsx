@@ -101,7 +101,7 @@ export function PosPaymentDialog({
   // Chỉ hỏi khi đang thực sự chờ tiền chuyển khoản về. Tiền mặt thì cầu nối
   // sống hay chết cũng không đổi việc gì.
   const { data: bridgeResp } = useBridgeStatus(open && isQrMethod);
-  const bridge = (bridgeResp as any)?.data;
+  const bridge = bridgeResp as any;
   /** Cầu nối đã bật nhưng đang mất tín hiệu → đơn sẽ KHÔNG tự chốt. */
   const bridgeDown = Boolean(bridge?.enabled && !bridge?.healthy);
 

@@ -2,6 +2,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/fetcher";
 import { STATIC_QUERY } from "@/lib/query-config";
+import { useAuthStore } from "@/stores/auth-store";
 
 // Cài đặt đổi rất thưa → giữ lâu trong bộ nhớ. CỐ Ý chỉ nằm trong RAM, KHÔNG ghi
 // xuống localStorage (chứa số tài khoản ngân hàng + khoá webhook) — xem query-config.ts.
@@ -32,7 +33,10 @@ export function useUpdateOrg() {
         body: JSON.stringify(data),
         includeBranchHeader: false,
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings", "org"] }),
+    onSuccess: (org: any) => {
+      if (org?.id) qc.setQueryData(["settings", "org"], org);
+      qc.invalidateQueries({ queryKey: ["settings", "org"] });
+    },
   });
 }
 
@@ -43,7 +47,17 @@ export function useUpdateBranch() {
       method: "PATCH",
       body: JSON.stringify(data),
     }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings", "branch"] }),
+    onSuccess: (branch: any) => {
+      // Lấy luôn bản máy chủ vừa trả để ô vừa lưu không nháy về giá trị cũ. Khoá cache
+      // không kèm chi nhánh → đổi chi nhánh giữa chừng thì không được ghi vào.
+      if (branch?.id && branch.id === useAuthStore.getState().selectedBranchId) {
+        qc.setQueryData(["settings", "branch"], branch);
+      }
+      qc.invalidateQueries({ queryKey: ["settings", "branch"] });
+      // Danh sách chi nhánh cũng mang theo `settings` — để cũ là lần sửa chi nhánh sau
+      // gửi ngược bản cũ lên.
+      qc.invalidateQueries({ queryKey: ["branches"] });
+    },
   });
 }
 
@@ -82,6 +96,9 @@ export function useUpdateBranchById() {
         body: JSON.stringify(data),
         includeBranchHeader: false,
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["branches"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["branches"] });
+      qc.invalidateQueries({ queryKey: ["settings", "branch"] });
+    },
   });
 }

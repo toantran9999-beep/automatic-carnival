@@ -1,8 +1,7 @@
 "use client";
 
-import { SedesTab } from "../_components/sedes-tab";
+import { BranchesSection } from "../_components/branches-section";
 
-/** "Chi nhánh" — danh sách chi nhánh. Giữ nguyên nội dung tab cũ. */
 export default function BranchesSettingsPage() {
-  return <SedesTab />;
+  return <BranchesSection />;
 }

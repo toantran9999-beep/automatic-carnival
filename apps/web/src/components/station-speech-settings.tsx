@@ -67,6 +67,7 @@ export function StationSpeechSettings() {
             key={value}
             type="button"
             variant={mounted && speechMode === value ? "default" : "outline"}
+            className="h-auto min-h-11 whitespace-normal px-2 leading-tight"
             disabled={mounted && !isStation}
             onClick={() => {
               // Mở khóa phát tiếng ngay trong cú bấm này: Chrome chỉ cho phát

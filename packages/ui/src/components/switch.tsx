@@ -46,7 +46,8 @@ export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
           "pointer-events-none relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors",
           // Viền focus vẽ ở lớp hình cho thấy rõ, vì lớp ngoài trong suốt.
           "group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background",
-          checked ? "bg-primary" : "bg-muted",
+          // Lúc TẮT vẫn phải thấy hình nút: `bg-muted` trên thẻ trắng là gần như tàng hình.
+          checked ? "bg-primary" : "bg-muted-foreground/65",
         )}
       >
         <span

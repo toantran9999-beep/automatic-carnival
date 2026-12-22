@@ -1,23 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Card, CardContent } from "@restai/ui/components/card";
+import { useState } from "react";
 import { Input } from "@restai/ui/components/input";
 import { Label } from "@restai/ui/components/label";
 import { Button } from "@restai/ui/components/button";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "@restai/ui/components/select";
 import { Switch } from "@restai/ui/components/switch";
 import { cn } from "@/lib/utils";
-import { useBranchSettings, useUpdateBranch } from "@/hooks/use-settings";
+import { useBranchSettings } from "@/hooks/use-settings";
 import {
   usePrintSampleReceipt,
   usePrintSampleKitchen,
   usePrintSampleTransfer,
-  type ReceiptConfig,
 } from "@/components/print-ticket";
 import { Printer, Settings2, ReceiptText, ChefHat, QrCode } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "@/stores/lang-store";
+import { SettingSection } from "@/components/settings/setting-row";
+import { receiptConfigFrom, type FontSize, type ReceiptForm, type SeparatorStyle } from "./receipt-form";
 
 function ToggleRow({ label, checked, onChange }: { label: string; checked: boolean; onChange: () => void }) {
   return (
@@ -29,41 +29,7 @@ function ToggleRow({ label, checked, onChange }: { label: string; checked: boole
   );
 }
 
-type SeparatorStyle = "dashed" | "solid" | "double" | "stars" | "none";
-type FontSize = "small" | "medium" | "large";
 type Section = "general" | "receipt" | "kitchen" | "transfer";
-
-const DEFAULT_FORM = {
-  // Chung
-  topFeedLines: 4,
-  bottomFeedLines: 1,
-  paper: "80" as "58" | "80",
-  fontSize: "medium" as FontSize,
-  utf8Bitmap: false,
-  separator: "dashed" as SeparatorStyle,
-  // Hóa đơn
-  headerText: "",
-  footerText: "Cảm ơn quý khách và Hẹn gặp lại!",
-  showAddress: true,
-  showPhone: false,
-  showCustomer: true,
-  showPaymentMethod: true,
-  showVat: true,
-  // Phiếu đặt món
-  kitchenTitle: "PHIẾU ĐẶT ĐỒ",
-  kitchenFooterText: "Toda Cafe",
-  kitchenShowTitle: true,
-  kitchenShowStaff: true,
-  kitchenShowTime: true,
-  kitchenShowOrderNumber: true,
-  // Phiếu tạm tính
-  transferTitle: "PHIẾU TẠM TÍNH",
-  transferNote: "Mã quá hạn vui lòng xin phiếu mới.",
-  transferShowAddress: true,
-  transferShowCustomer: true,
-  transferShowBank: true,
-  transferShowExpiry: true,
-};
 
 const SEP_PREVIEW: Record<SeparatorStyle, string> = {
   dashed: "border-t border-dashed border-foreground",
@@ -73,62 +39,27 @@ const SEP_PREVIEW: Record<SeparatorStyle, string> = {
   none: "",
 };
 
-export function ReceiptTab() {
-  const { data: branchData, isLoading } = useBranchSettings();
-  const updateBranch = useUpdateBranch();
+/** Mẫu phiếu: sửa + xem trước + in thử. Bản nháp và nút Lưu nằm ở trang "In ấn". */
+export function ReceiptTab({
+  form,
+  set,
+}: {
+  form: ReceiptForm;
+  set: (patch: Partial<ReceiptForm>) => void;
+}) {
+  const { data: branchData } = useBranchSettings();
   const printSample = usePrintSampleReceipt();
   const printSampleKitchen = usePrintSampleKitchen();
   const printSampleTransfer = usePrintSampleTransfer();
-  const { t } = useTranslation();
-
-  const [form, setForm] = useState(DEFAULT_FORM);
+  const { t, lang } = useTranslation();
+  const vi = lang === "vi";
   const [section, setSection] = useState<Section>("receipt");
-
-  const set = (patch: Partial<typeof DEFAULT_FORM>) => setForm((f) => ({ ...f, ...patch }));
-
-  const formToConfig = (): ReceiptConfig => ({
-    topFeedLines: form.topFeedLines,
-    bottomFeedLines: form.bottomFeedLines,
-    fontSize: form.fontSize,
-    paper: form.paper,
-    utf8Bitmap: form.utf8Bitmap,
-    separator: form.separator,
-    headerLines: form.headerText.split("\n").map((l) => l.trim()).filter(Boolean),
-    footerLines: form.footerText.split("\n").map((l) => l.trim()).filter(Boolean),
-    show: {
-      address: form.showAddress,
-      phone: form.showPhone,
-      customer: form.showCustomer,
-      paymentMethod: form.showPaymentMethod,
-      vat: form.showVat,
-    },
-    kitchen: {
-      title: form.kitchenTitle.trim() || "PHIẾU ĐẶT ĐỒ",
-      footerLines: form.kitchenFooterText.split("\n").map((l) => l.trim()).filter(Boolean),
-      show: {
-        title: form.kitchenShowTitle,
-        staff: form.kitchenShowStaff,
-        time: form.kitchenShowTime,
-        orderNumber: form.kitchenShowOrderNumber,
-      },
-    },
-    transfer: {
-      title: form.transferTitle.trim() || "PHIẾU TẠM TÍNH",
-      note: form.transferNote.trim(),
-      show: {
-        address: form.transferShowAddress,
-        customer: form.transferShowCustomer,
-        bankInfo: form.transferShowBank,
-        expiry: form.transferShowExpiry,
-      },
-    },
-  });
 
   const handleTestPrint = async (kind: "receipt" | "kitchen" | "transfer") => {
     try {
       const printer =
         kind === "kitchen" ? printSampleKitchen : kind === "transfer" ? printSampleTransfer : printSample;
-      const via = await printer(formToConfig());
+      const via = await printer(receiptConfigFrom(form));
       if (via === "escpos-bitmap") {
         toast.success(t("settings.receiptTestBitmap", "Đã in thử: chế độ ẢNH có dấu tiếng Việt"));
       } else if (via === "escpos-text") {
@@ -142,97 +73,6 @@ export function ReceiptTab() {
       }
     } catch (err: any) {
       toast.error(err.message || t("settings.receiptTestError", "Lỗi in thử"));
-    }
-  };
-
-  useEffect(() => {
-    const raw = branchData?.settings?.receipt;
-    if (raw) {
-      const show = raw.show || {};
-      const kc = raw.kitchen || {};
-      const kShow = kc.show || {};
-      const tc = raw.transfer || {};
-      const tShow = tc.show || {};
-      setForm({
-        topFeedLines: Math.min(10, Math.max(0, Number(raw.top_feed_lines ?? 4))),
-        bottomFeedLines: Math.min(5, Math.max(0, Number(raw.bottom_feed_lines ?? 1))),
-        paper: raw.paper === "58" ? "58" : "80",
-        fontSize: raw.font_size === "small" || raw.font_size === "large" ? raw.font_size : "medium",
-        utf8Bitmap: !!raw.utf8_bitmap,
-        separator: (["dashed", "solid", "double", "stars", "none"].includes(raw.separator)
-          ? raw.separator
-          : "dashed") as SeparatorStyle,
-        headerText: Array.isArray(raw.header_lines) ? raw.header_lines.join("\n") : "",
-        footerText: Array.isArray(raw.footer_lines)
-          ? raw.footer_lines.join("\n")
-          : DEFAULT_FORM.footerText,
-        showAddress: show.address ?? true,
-        showPhone: show.phone ?? false,
-        showCustomer: show.customer ?? true,
-        showPaymentMethod: show.payment_method ?? true,
-        showVat: show.vat ?? true,
-        kitchenTitle: typeof kc.title === "string" && kc.title.trim() ? kc.title : DEFAULT_FORM.kitchenTitle,
-        kitchenFooterText: Array.isArray(kc.footer_lines)
-          ? kc.footer_lines.join("\n")
-          : DEFAULT_FORM.kitchenFooterText,
-        kitchenShowTitle: kShow.title ?? true,
-        kitchenShowStaff: kShow.staff ?? true,
-        kitchenShowTime: kShow.time ?? true,
-        kitchenShowOrderNumber: kShow.order_number ?? true,
-        transferTitle: typeof tc.title === "string" && tc.title.trim() ? tc.title : DEFAULT_FORM.transferTitle,
-        transferNote: typeof tc.note === "string" ? tc.note : DEFAULT_FORM.transferNote,
-        transferShowAddress: tShow.address ?? true,
-        transferShowCustomer: tShow.customer ?? true,
-        transferShowBank: tShow.bank_info ?? true,
-        transferShowExpiry: tShow.expiry ?? true,
-      });
-    }
-  }, [branchData]);
-
-  const handleSave = async () => {
-    try {
-      await updateBranch.mutateAsync({
-        receipt: {
-          top_feed_lines: form.topFeedLines,
-          bottom_feed_lines: form.bottomFeedLines,
-          paper: form.paper,
-          font_size: form.fontSize,
-          utf8_bitmap: form.utf8Bitmap,
-          separator: form.separator,
-          header_lines: form.headerText.split("\n").map((l) => l.trim()).filter(Boolean),
-          footer_lines: form.footerText.split("\n").map((l) => l.trim()).filter(Boolean),
-          show: {
-            address: form.showAddress,
-            phone: form.showPhone,
-            customer: form.showCustomer,
-            payment_method: form.showPaymentMethod,
-            vat: form.showVat,
-          },
-          kitchen: {
-            title: form.kitchenTitle.trim() || "PHIẾU ĐẶT ĐỒ",
-            footer_lines: form.kitchenFooterText.split("\n").map((l) => l.trim()).filter(Boolean),
-            show: {
-              title: form.kitchenShowTitle,
-              staff: form.kitchenShowStaff,
-              time: form.kitchenShowTime,
-              order_number: form.kitchenShowOrderNumber,
-            },
-          },
-          transfer: {
-            title: form.transferTitle.trim() || "PHIẾU TẠM TÍNH",
-            note: form.transferNote.trim(),
-            show: {
-              address: form.transferShowAddress,
-              customer: form.transferShowCustomer,
-              bank_info: form.transferShowBank,
-              expiry: form.transferShowExpiry,
-            },
-          },
-        },
-      });
-      toast.success(t("settings.receiptSaved", "Đã lưu mẫu hóa đơn"));
-    } catch (err: any) {
-      toast.error(err.message || t("settings.branchError", "Lỗi lưu cài đặt"));
     }
   };
 
@@ -344,30 +184,31 @@ export function ReceiptTab() {
   const activePreview =
     section === "kitchen" ? kitchenPreview : section === "transfer" ? transferPreview : receiptPreview;
 
-  if (isLoading) {
-    return (
-      <div className="animate-pulse space-y-3 max-w-2xl">
-        <div className="h-10 rounded bg-muted" />
-        <div className="h-10 rounded bg-muted" />
-        <div className="h-10 rounded bg-muted" />
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-4">
-      {/* Chọn mục */}
-      <div className="flex flex-wrap gap-2">
+    <SettingSection
+      title={vi ? "Mẫu phiếu" : "Ticket templates"}
+      description={
+        vi ? "Chữ và các dòng hiện trên từng loại phiếu in ra." : "Wording and lines shown on each printed ticket."
+      }
+      scope="branch"
+      className="@container"
+    >
+      <div
+        role="group"
+        aria-label={vi ? "Loại phiếu" : "Ticket type"}
+        className="flex gap-1.5 overflow-x-auto px-4 py-3 [scrollbar-width:none]"
+      >
         {sections.map(({ key, label, icon: Icon }) => (
           <button
             key={key}
             type="button"
+            aria-pressed={section === key}
             onClick={() => setSection(key)}
             className={cn(
-              "inline-flex items-center gap-2 rounded-full border px-4 h-10 text-sm font-medium transition-colors",
+              "inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-colors",
               section === key
-                ? "bg-primary text-primary-foreground border-primary"
-                : "bg-background hover:bg-muted"
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-background hover:bg-muted",
             )}
           >
             <Icon className="h-4 w-4" />
@@ -376,9 +217,8 @@ export function ReceiptTab() {
         ))}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
-        <Card>
-          <CardContent className="space-y-4 pt-6">
+      <div className="grid gap-6 p-4 @[44rem]:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="min-w-0 space-y-4">
             {section === "general" && (
               <>
                 <p className="text-sm text-muted-foreground">
@@ -555,10 +395,7 @@ export function ReceiptTab() {
               </>
             )}
 
-            <div className="flex flex-wrap gap-2 pt-2 border-t">
-              <Button onClick={handleSave} disabled={updateBranch.isPending} className="h-11">
-                {updateBranch.isPending ? t("settings.saving", "Đang lưu...") : t("settings.saveChanges", "Lưu thay đổi")}
-              </Button>
+            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
               {section !== "general" ? (
                 <Button variant="outline" className="h-11" onClick={() => handleTestPrint(section)}>
                   <Printer className="mr-2 h-4 w-4" />
@@ -575,8 +412,7 @@ export function ReceiptTab() {
             <p className="text-xs text-muted-foreground">
               {t("settings.receiptTestHelp", "\"In thử\" dùng cấu hình đang chỉnh trên form (kể cả chưa lưu). Lưu xong, máy POS phải thoát app mở lại mới nhận cấu hình mới.")}
             </p>
-          </CardContent>
-        </Card>
+        </div>
 
         {/* Xem trước theo mục đang chỉnh */}
         <div>
@@ -590,12 +426,12 @@ export function ReceiptTab() {
           </p>
           {activePreview}
           {!form.utf8Bitmap && (
-            <p className="text-[10px] text-muted-foreground mt-2">
+            <p className="mt-2 text-xs text-muted-foreground">
               {t("settings.receiptAsciiNote", "Đang in chữ thường: máy in nhiệt sẽ tự bỏ dấu tiếng Việt. Bật \"In tiếng Việt có dấu\" trong mục Chung nếu muốn giữ dấu.")}
             </p>
           )}
         </div>
       </div>
-    </div>
+    </SettingSection>
   );
 }

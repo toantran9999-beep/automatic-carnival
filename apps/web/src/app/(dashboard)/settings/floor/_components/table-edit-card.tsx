@@ -28,7 +28,7 @@ export function TableEditCard({
   const { t, lang } = useTranslation();
 
   return (
-    <div className="flex flex-col rounded-2xl border border-border bg-card p-3">
+    <div className="flex flex-col rounded-2xl border border-border bg-card p-3 shadow-sm">
       <div className="flex min-h-16 flex-1 flex-col items-center justify-center">
         <span className="text-3xl font-bold leading-none tabular-nums text-foreground">
           {table.number}
@@ -41,15 +41,15 @@ export function TableEditCard({
 
       {/* Tên khu luôn chiếm một dòng kể cả khi trống, để mọi thẻ cao bằng nhau
           trong lưới (grid dùng auto-rows-fr). */}
-      <p className="mt-1 truncate text-center text-[11px] text-muted-foreground">
+      <p className="mt-1 truncate text-center text-xs text-muted-foreground">
         {zoneName || t("tables.unassigned")}
       </p>
 
       <div className="mt-2 flex gap-1.5">
-        {/* h-10: bấm bằng ngón tay trên máy quầy, đừng để nút bé. */}
+        {/* h-11: bấm bằng ngón tay trên máy quầy, đừng để nút bé. */}
         <Button
           variant="outline"
-          className="h-10 flex-1 px-0"
+          className="h-11 flex-1 px-0"
           aria-label={`${lang === "vi" ? "Sửa bàn" : "Edit table"} ${table.number}`}
           onClick={() => onEdit(table)}
         >
@@ -57,7 +57,7 @@ export function TableEditCard({
         </Button>
         <Button
           variant="outline"
-          className="h-10 flex-1 px-0 text-muted-foreground hover:text-destructive"
+          className="h-11 flex-1 px-0 text-muted-foreground hover:text-destructive"
           aria-label={`${lang === "vi" ? "Xoá bàn" : "Delete table"} ${table.number}`}
           onClick={() => onDelete(table)}
         >

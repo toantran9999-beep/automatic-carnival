@@ -1,236 +1,250 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Input } from "@restai/ui/components/input";
-import { Button } from "@restai/ui/components/button";
-import { Skeleton } from "@restai/ui/components/skeleton";
-import {
-  Select,
-  SelectTrigger,
-  SelectContent,
-  SelectItem,
-  SelectValue,
-} from "@restai/ui/components/select";
+import { useMemo, useRef, useState } from "react";
 import { Upload } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@restai/ui/components/button";
+import { Input } from "@restai/ui/components/input";
 import {
-  useOrgSettings,
-  useUpdateOrg,
-  useBranchSettings,
-  useUpdateBranch,
-} from "@/hooks/use-settings";
-import { useUploadImage } from "@/hooks/use-uploads";
-import { useTranslation } from "@/stores/lang-store";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@restai/ui/components/select";
 import {
-  SettingSection,
   SettingRow,
+  SettingSection,
+  SettingsLoadState,
   SettingsSaveBar,
 } from "@/components/settings/setting-row";
+import { useDraft } from "@/hooks/use-draft";
+import { useBranchSettings, useOrgSettings, useUpdateBranch, useUpdateOrg } from "@/hooks/use-settings";
+import { useUploadImage } from "@/hooks/use-uploads";
+import { useAuthStore } from "@/stores/auth-store";
+import { useTranslation } from "@/stores/lang-store";
 import { OrdersGateSection } from "../_components/orders-gate-section";
 
 /**
- * "Quán" — mọi thứ nhận dạng quán: tên tổ chức, logo, và thông tin chi nhánh
- * đang chọn (địa chỉ, SĐT, múi giờ, tiền tệ, thuế).
+ * "Quán": tên + logo (cả quán) và thông tin chi nhánh đang chọn.
  *
- * Gộp tab "Tổ chức" + phần đầu tab "Chi nhánh" cũ. Lý do gộp: chủ quán đọc
- * "Tổ chức" và "Chi nhánh" không biết tên quán nằm ở đâu — thực tế nằm cả hai.
- *
- * ⚠️ Trang này CHỈ gửi các trường của nó. An toàn vì `PATCH /settings/branch`
- * gộp từng trường (chỉ áp dụng khi `!== undefined`), nên lưu ở đây KHÔNG xoá
- * công tắc bên trang "Màn bán hàng" hay mẫu phiếu bên "In ấn".
+ * ⚠️ Hai nơi lưu, hai quyền: tên/logo quán đi `PATCH /settings/org` (`org:update`,
+ * chỉ chủ quán), phần chi nhánh đi `PATCH /settings/branch` (quản lý cũng được).
+ * Chỉ gọi đường nào có ô thay đổi — trước đây luôn gọi đường chủ quán trước nên
+ * quản lý bấm Lưu là báo lỗi quyền và số điện thoại chi nhánh không lưu được.
  */
-
 const TIMEZONES = ["Asia/Ho_Chi_Minh", "Asia/Bangkok", "Asia/Singapore", "Asia/Tokyo", "UTC"];
+const CURRENCIES: Record<string, string> = { VND: "VND (đ)", USD: "USD ($)", EUR: "EUR (€)" };
+const withCurrent = (list: string[], value: string) => (list.includes(value) ? list : [value, ...list]);
 
 export default function ShopSettingsPage() {
-  const { t } = useTranslation();
-  const { data: orgData, isLoading: orgLoading } = useOrgSettings();
-  const { data: branchData, isLoading: branchLoading } = useBranchSettings();
+  const { lang } = useTranslation();
+  const vi = lang === "vi";
+  const role = useAuthStore((s) => s.user?.role);
+  const isOwner = role === "org_admin" || role === "super_admin";
+  const orgQ = useOrgSettings();
+  const branchQ = useBranchSettings();
   const updateOrg = useUpdateOrg();
   const updateBranch = useUpdateBranch();
   const uploadImage = useUploadImage();
   const logoFileRef = useRef<HTMLInputElement>(null);
+  const [saving, setSaving] = useState(false);
 
-  const [form, setForm] = useState({
-    orgName: "",
-    logoUrl: "",
-    branchName: "",
-    address: "",
-    phone: "",
-    taxRate: "10.00",
-    timezone: "Asia/Ho_Chi_Minh",
-    currency: "VND",
-  });
+  const org: any = orgQ.data;
+  const branch: any = branchQ.data;
+  const saved = useMemo(
+    () =>
+      org && branch
+        ? {
+            orgName: (org.name as string) || "",
+            logoUrl: (org.logo_url as string) || "",
+            branchName: (branch.name as string) || "",
+            address: (branch.address as string) || "",
+            phone: (branch.phone as string) || "",
+            taxRate: String((branch.tax_rate ?? 1000) / 100),
+            timezone: (branch.timezone as string) || "Asia/Ho_Chi_Minh",
+            currency: (branch.currency as string) || "VND",
+          }
+        : null,
+    [org, branch],
+  );
+  const { form, set, changes, dirty, discard, commit } = useDraft(saved);
 
-  useEffect(() => {
-    if (!orgData) return;
-    setForm((f) => ({ ...f, orgName: orgData.name || "", logoUrl: orgData.logo_url || "" }));
-  }, [orgData]);
-
-  useEffect(() => {
-    if (!branchData) return;
-    setForm((f) => ({
-      ...f,
-      branchName: branchData.name || "",
-      address: branchData.address || "",
-      phone: branchData.phone || "",
-      taxRate: ((branchData.tax_rate ?? 1000) / 100).toFixed(2),
-      timezone: branchData.timezone || "Asia/Ho_Chi_Minh",
-      currency: branchData.currency || "VND",
-    }));
-  }, [branchData]);
-
-  const isLoading = orgLoading || branchLoading;
-  const saving = updateOrg.isPending || updateBranch.isPending;
-
-  const handleSave = async () => {
-    try {
-      await updateOrg.mutateAsync({ name: form.orgName, logoUrl: form.logoUrl || null });
-      await updateBranch.mutateAsync({
-        name: form.branchName,
-        address: form.address,
-        phone: form.phone,
-        taxRate: Math.round(parseFloat(form.taxRate) * 100),
-        timezone: form.timezone,
-        currency: form.currency,
-      });
-      toast.success(t("settings.orgSuccess"));
-    } catch (err: any) {
-      toast.error(err.message || t("settings.branchError"));
-    }
-  };
-
-  if (isLoading) {
+  if (!form) {
     return (
-      <div className="space-y-3">
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-64 w-full" />
-      </div>
+      <SettingsLoadState
+        error={orgQ.error ?? branchQ.error}
+        onRetry={() => {
+          orgQ.refetch();
+          branchQ.refetch();
+        }}
+      />
     );
   }
 
+  const tax = Number(form.taxRate);
+  const nameErr = vi ? "Tên phải từ 2 ký tự" : "At least 2 characters";
+  const errors = {
+    orgName: isOwner && form.orgName.trim().length < 2 ? nameErr : "",
+    branchName: form.branchName.trim().length < 2 ? nameErr : "",
+    phone: form.phone.trim().length > 20 ? (vi ? "Tối đa 20 ký tự" : "20 characters max") : "",
+    taxRate:
+      form.taxRate.trim() === "" || !(tax >= 0 && tax <= 100)
+        ? vi ? "Nhập số từ 0 đến 100" : "Enter 0–100"
+        : "",
+  };
+
+  const handleSave = async () => {
+    const { orgName, logoUrl, ...b } = changes;
+    setSaving(true);
+    try {
+      if (orgName !== undefined || logoUrl !== undefined) {
+        await updateOrg.mutateAsync({
+          ...(orgName !== undefined && { name: orgName.trim() }),
+          ...(logoUrl !== undefined && { logoUrl: logoUrl || null }),
+        });
+        commit({
+          ...(orgName !== undefined && { orgName }),
+          ...(logoUrl !== undefined && { logoUrl }),
+        });
+      }
+      if (Object.keys(b).length > 0) {
+        await updateBranch.mutateAsync({
+          ...(b.branchName !== undefined && { name: b.branchName.trim() }),
+          ...(b.address !== undefined && { address: b.address.trim() }),
+          ...(b.phone !== undefined && { phone: b.phone.trim() }),
+          ...(b.taxRate !== undefined && { taxRate: Math.round(parseFloat(b.taxRate) * 100) }),
+          ...(b.timezone !== undefined && { timezone: b.timezone }),
+          ...(b.currency !== undefined && { currency: b.currency }),
+        });
+        commit(b);
+      }
+      toast.success(vi ? "Đã lưu thông tin quán" : "Shop details saved");
+    } catch (err: any) {
+      toast.error(`${vi ? "Lưu không được" : "Could not save"}: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <div className="space-y-4">
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-        <SettingSection
-          title={t("settings.orgTitle")}
-          description={t("settings.orgDesc")}
-        >
-          <SettingRow label={t("settings.orgNameLabel")} htmlFor="orgName" stacked>
-            <Input
-              id="orgName"
-              value={form.orgName}
-              onChange={(e) => setForm({ ...form, orgName: e.target.value })}
-            />
-          </SettingRow>
-          <SettingRow label={t("settings.logoLabel")} help={t("settings.logoHelp")} stacked>
-            <div className="flex items-center gap-4">
-              {form.logoUrl && (
-                <img
-                  src={form.logoUrl}
-                  alt={t("settings.logoLabel")}
-                  className="h-20 w-20 rounded-lg border border-border object-cover"
-                />
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11"
-                onClick={() => logoFileRef.current?.click()}
-                disabled={uploadImage.isPending}
-              >
-                <Upload className="mr-2 h-4 w-4" />
-                {uploadImage.isPending
-                  ? t("settings.uploading")
-                  : form.logoUrl
-                    ? t("settings.changeLogo")
-                    : t("settings.uploadLogo")}
-              </Button>
-              <input
-                ref={logoFileRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  try {
-                    const result = await uploadImage.mutateAsync({ file, type: "logo" });
-                    setForm((f) => ({ ...f, logoUrl: result.url }));
-                    toast.success(t("settings.logoSuccess"));
-                  } catch (err: any) {
-                    toast.error(err.message || t("settings.logoError"));
-                  }
-                  if (logoFileRef.current) logoFileRef.current.value = "";
-                }}
+    <div className="@container space-y-4">
+      <div className="grid gap-4 @[52rem]:grid-cols-2 @[52rem]:items-start">
+        <div className="space-y-4">
+          <SettingSection
+            title={vi ? "Tên quán và logo" : "Shop name and logo"}
+            description={
+              isOwner
+                ? vi ? "Hiện ở đầu menu của mọi chi nhánh." : "Shown at the top of the menu in every branch."
+                : vi ? "Chỉ tài khoản Admin sửa được phần này." : "Only the Admin account can edit this."
+            }
+            scope="shop"
+          >
+            <SettingRow label={vi ? "Tên quán" : "Shop name"} htmlFor="orgName" error={errors.orgName} stacked>
+              <Input
+                id="orgName"
+                value={form.orgName}
+                disabled={!isOwner}
+                aria-invalid={!!errors.orgName}
+                onChange={(e) => set({ orgName: e.target.value })}
               />
-            </div>
-          </SettingRow>
-        </SettingSection>
+            </SettingRow>
+            <SettingRow
+              label="Logo"
+              help={vi ? "JPEG, PNG, WebP hoặc GIF, tối đa 5MB." : "JPEG, PNG, WebP or GIF, 5MB max."}
+              stacked
+            >
+              <div className="flex items-center gap-4">
+                {form.logoUrl && (
+                  <img
+                    src={form.logoUrl}
+                    alt="Logo"
+                    className="h-20 w-20 rounded-xl border border-border object-cover"
+                  />
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11"
+                  onClick={() => logoFileRef.current?.click()}
+                  disabled={!isOwner || uploadImage.isPending}
+                >
+                  <Upload className="h-4 w-4" />
+                  {uploadImage.isPending
+                    ? vi ? "Đang tải lên…" : "Uploading…"
+                    : form.logoUrl
+                      ? vi ? "Đổi logo" : "Change logo"
+                      : vi ? "Tải logo lên" : "Upload logo"}
+                </Button>
+                <input
+                  ref={logoFileRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const result = await uploadImage.mutateAsync({ file, type: "logo" });
+                      set({ logoUrl: result.url });
+                      toast.success(vi ? "Đã tải ảnh, bấm Lưu để dùng" : "Uploaded — press Save to apply");
+                    } catch (err: any) {
+                      toast.error(err.message || (vi ? "Tải logo không được" : "Upload failed"));
+                    }
+                    if (logoFileRef.current) logoFileRef.current.value = "";
+                  }}
+                />
+              </div>
+            </SettingRow>
+          </SettingSection>
+
+          {/* Có nút Lưu riêng — xem ghi chú trong component. */}
+          <OrdersGateSection />
+        </div>
 
         <SettingSection
-          title={t("settings.branchTitle")}
-          description={t("settings.branchDesc")}
+          title={vi ? "Chi nhánh đang chọn" : "Selected branch"}
+          description={
+            vi ? "Tên, địa chỉ, số điện thoại in trên hoá đơn." : "Name, address and phone printed on receipts."
+          }
+          scope="branch"
         >
-          <SettingRow label={t("settings.branchNameLabel")} htmlFor="branchName" stacked>
+          <SettingRow
+            label={vi ? "Tên chi nhánh" : "Branch name"}
+            htmlFor="branchName"
+            error={errors.branchName}
+            stacked
+          >
             <Input
               id="branchName"
               value={form.branchName}
-              onChange={(e) => setForm({ ...form, branchName: e.target.value })}
+              aria-invalid={!!errors.branchName}
+              onChange={(e) => set({ branchName: e.target.value })}
             />
           </SettingRow>
-          <SettingRow label={t("settings.phoneLabel")} htmlFor="branchPhone" stacked>
+          <SettingRow label={vi ? "Số điện thoại" : "Phone"} htmlFor="branchPhone" error={errors.phone} stacked>
             <Input
               id="branchPhone"
               type="tel"
               inputMode="tel"
               value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              aria-invalid={!!errors.phone}
+              onChange={(e) => set({ phone: e.target.value })}
             />
           </SettingRow>
-          <SettingRow label={t("settings.addressLabel")} htmlFor="branchAddress" stacked>
+          <SettingRow label={vi ? "Địa chỉ" : "Address"} htmlFor="branchAddress" stacked>
             <Input
               id="branchAddress"
+              maxLength={500}
               value={form.address}
-              onChange={(e) => setForm({ ...form, address: e.target.value })}
+              onChange={(e) => set({ address: e.target.value })}
             />
           </SettingRow>
-          <SettingRow label={t("settings.timezoneLabel")} stacked>
-            <Select
-              value={form.timezone}
-              onValueChange={(v) => setForm({ ...form, timezone: v })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder={t("settings.selectTimezone")} />
-              </SelectTrigger>
-              <SelectContent>
-                {TIMEZONES.map((tz) => (
-                  <SelectItem key={tz} value={tz}>
-                    {tz}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </SettingRow>
-          <SettingRow label={t("settings.currencyLabel")} stacked>
-            <Select
-              value={form.currency}
-              onValueChange={(v) => setForm({ ...form, currency: v })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder={t("settings.selectCurrency")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="VND">VND (đ)</SelectItem>
-                <SelectItem value="USD">USD ($)</SelectItem>
-                <SelectItem value="EUR">EUR (€)</SelectItem>
-              </SelectContent>
-            </Select>
-          </SettingRow>
           <SettingRow
-            label={t("settings.taxLabel")}
-            help={t("settings.taxHelp")}
+            label={vi ? "Thuế VAT (%)" : "VAT (%)"}
+            help={vi ? "Ví dụ 8 là 8%. Nhập 0 nếu không tính." : "E.g. 8 for 8%. Enter 0 for none."}
             htmlFor="branchTaxRate"
+            error={errors.taxRate}
             stacked
           >
             <Input
@@ -240,21 +254,49 @@ export default function ShopSettingsPage() {
               step="0.01"
               min="0"
               max="100"
+              className="max-w-40 tabular-nums"
               value={form.taxRate}
-              onChange={(e) => setForm({ ...form, taxRate: e.target.value })}
+              aria-invalid={!!errors.taxRate}
+              onChange={(e) => set({ taxRate: e.target.value })}
             />
           </SettingRow>
+          <SettingRow label={vi ? "Múi giờ" : "Timezone"} stacked>
+            <Select value={form.timezone} onValueChange={(v) => set({ timezone: v })}>
+              <SelectTrigger aria-label={vi ? "Múi giờ" : "Timezone"}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {withCurrent(TIMEZONES, form.timezone).map((tz) => (
+                  <SelectItem key={tz} value={tz}>
+                    {tz === "Asia/Ho_Chi_Minh" && vi ? "Việt Nam (Asia/Ho_Chi_Minh)" : tz}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </SettingRow>
+          <SettingRow label={vi ? "Tiền tệ" : "Currency"} stacked>
+            <Select value={form.currency} onValueChange={(v) => set({ currency: v })}>
+              <SelectTrigger aria-label={vi ? "Tiền tệ" : "Currency"}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {withCurrent(Object.keys(CURRENCIES), form.currency).map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {CURRENCIES[c] ?? c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </SettingRow>
         </SettingSection>
-
-        {/* Có nút Lưu riêng — xem ghi chú trong component. */}
-        <OrdersGateSection />
       </div>
 
       <SettingsSaveBar
-        onSave={handleSave}
+        dirty={dirty}
         saving={saving}
-        savingLabel={t("settings.saving")}
-        saveLabel={t("settings.saveChanges")}
+        invalid={Object.values(errors).some(Boolean)}
+        onSave={handleSave}
+        onDiscard={discard}
       />
     </div>
   );

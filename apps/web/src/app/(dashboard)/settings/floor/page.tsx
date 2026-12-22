@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@restai/ui/components/button";
-import { Skeleton } from "@restai/ui/components/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@restai/ui/components/tabs";
 import { Plus, LayoutGrid, Map as MapIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -15,6 +14,7 @@ import {
 import { useAuthStore } from "@/stores/auth-store";
 import { useTranslation } from "@/stores/lang-store";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ScopeTag, SettingsLoadState } from "@/components/settings/setting-row";
 import { FloorPlannerView } from "../../tables/_components/floor-planner-view";
 import { CreateTableDialog } from "../../tables/_components/create-table-dialog";
 import {
@@ -48,8 +48,10 @@ const UNASSIGNED_TAB = "unassigned";
 export default function FloorSettingsPage() {
   const { t, lang } = useTranslation();
   const user = useAuthStore((s) => s.user);
-  const { data: spacesData, isLoading: spacesLoading } = useSpaces();
-  const { data: tablesData, isLoading: tablesLoading } = useTablesLayout();
+  const spacesQ = useSpaces();
+  const tablesQ = useTablesLayout();
+  const spacesData = spacesQ.data;
+  const tablesData = tablesQ.data;
   const deleteSpace = useDeleteSpace();
   const deleteTable = useDeleteTable();
 
@@ -67,7 +69,6 @@ export default function FloorSettingsPage() {
 
   const spaces: any[] = spacesData ?? [];
   const allTables: any[] = (tablesData as any)?.tables ?? [];
-  const isLoading = spacesLoading || tablesLoading;
 
   // Chỉ quản lý trở lên mới sắp xếp được. Thu ngân/phục vụ vào đây đã bị lớp
   // chặn đường dẫn theo vai trò đá về trang Bàn ăn — đây là lớp thứ hai.
@@ -149,34 +150,38 @@ export default function FloorSettingsPage() {
     }
   };
 
-  if (isLoading) {
+  // Lỗi tải mà cứ vẽ tiếp là hiện "chưa có bàn nào" — nhìn như mất sạch bàn.
+  if (!spacesData || !tablesData) {
     return (
-      <div className="space-y-3">
-        <Skeleton className="h-11 w-full" />
-        <div className="grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-          {Array.from({ length: 12 }).map((_, i) => (
-            <Skeleton key={i} className="h-36 rounded-2xl" />
-          ))}
-        </div>
-      </div>
+      <SettingsLoadState
+        error={spacesQ.error ?? tablesQ.error}
+        onRetry={() => {
+          spacesQ.refetch();
+          tablesQ.refetch();
+        }}
+      />
     );
   }
 
   return (
-    <div className="space-y-3">
+    <div className="@container space-y-3">
       {/* Hàng nút: Lưới/Sơ đồ + Thêm khu + Thêm bàn — cùng khuôn với Bàn ăn. */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          {lang === "vi"
-            ? `${allTables.length} bàn · ${spaces.length} khu`
-            : `${allTables.length} tables · ${spaces.length} zones`}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-semibold">
+            {lang === "vi"
+              ? `${allTables.length} bàn · ${spaces.length} khu`
+              : `${allTables.length} tables · ${spaces.length} zones`}
+          </h2>
+          <ScopeTag scope="branch" />
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-md border">
             <Button
               variant={viewMode === "grid" ? "default" : "ghost"}
               size="sm"
-              className="h-10 rounded-r-none"
+              aria-pressed={viewMode === "grid"}
+              className="h-11 w-11 rounded-r-none px-0"
               aria-label={lang === "vi" ? "Dạng lưới" : "Grid"}
               onClick={() => setViewMode("grid")}
             >
@@ -185,7 +190,8 @@ export default function FloorSettingsPage() {
             <Button
               variant={viewMode === "planner" ? "default" : "ghost"}
               size="sm"
-              className="h-10 rounded-l-none"
+              aria-pressed={viewMode === "planner"}
+              className="h-11 w-11 rounded-l-none px-0"
               aria-label={t("settings.tabFloor", "Sơ đồ bàn")}
               onClick={() => setViewMode("planner")}
             >
@@ -194,11 +200,11 @@ export default function FloorSettingsPage() {
           </div>
           {canManage && (
             <>
-              <Button variant="outline" className="h-10" onClick={() => setCreateSpaceOpen(true)}>
+              <Button variant="outline" className="h-11" onClick={() => setCreateSpaceOpen(true)}>
                 <LayoutGrid className="mr-2 h-4 w-4" />
                 {t("tables.addSpace")}
               </Button>
-              <Button className="h-10" onClick={() => setCreateTableOpen(true)}>
+              <Button className="h-11" onClick={() => setCreateTableOpen(true)}>
                 <Plus className="mr-2 h-4 w-4" />
                 {t("tables.addTable")}
               </Button>
@@ -257,7 +263,7 @@ export default function FloorSettingsPage() {
       )}
 
       {viewMode === "planner" ? (
-        <div className="mt-4">
+        <div>
           <FloorPlannerView
             tables={tablesWithZone}
             zoneOrder={zoneOrder}
@@ -265,7 +271,7 @@ export default function FloorSettingsPage() {
           />
         </div>
       ) : filteredTables.length === 0 ? (
-        <div className="mt-4 rounded-lg border border-dashed border-border px-4 py-10 text-center">
+        <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center">
           <p className="text-sm text-muted-foreground">
             {lang === "vi"
               ? 'Khu này chưa có bàn nào. Bấm "Thêm bàn" ở trên.'
@@ -273,8 +279,8 @@ export default function FloorSettingsPage() {
           </p>
         </div>
       ) : (
-        // auto-rows-fr: mọi hàng cao bằng nhau, cùng lưới với trang Bàn ăn.
-        <div className="mt-4 grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+        // auto-rows-fr: mọi hàng cao bằng nhau. Chia cột theo bề rộng KHUNG (có danh sách mục bên trái).
+        <div className="grid auto-rows-fr grid-cols-2 gap-2 @[28rem]:grid-cols-3 @[40rem]:grid-cols-4 @[40rem]:gap-3 @[54rem]:grid-cols-5 @[68rem]:grid-cols-6">
           {filteredTables.map((table: any) => (
             <TableEditCard
               key={table.id}

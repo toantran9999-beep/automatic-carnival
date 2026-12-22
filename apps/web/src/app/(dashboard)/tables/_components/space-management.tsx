@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@restai/ui/components/button";
 import { Card, CardContent } from "@restai/ui/components/card";
 import { Input } from "@restai/ui/components/input";
@@ -29,7 +30,7 @@ interface SpaceInfoCardProps {
 export function SpaceInfoCard({ space, tableCount, canManage, onEdit, onDelete }: SpaceInfoCardProps) {
   const { t } = useTranslation();
   return (
-    <Card className="mt-4">
+    <Card className="rounded-2xl">
       <CardContent className="p-4 flex items-center justify-between">
         <div>
           <h3 className="font-semibold">{space.name}</h3>
@@ -43,10 +44,10 @@ export function SpaceInfoCard({ space, tableCount, canManage, onEdit, onDelete }
         </div>
         {canManage && (
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={onEdit}>
+            <Button variant="outline" size="icon" aria-label={t("tables.editSpace")} onClick={onEdit}>
               <Edit2 className="h-4 w-4" />
             </Button>
-            <Button variant="outline" size="sm" onClick={onDelete}>
+            <Button variant="outline" size="icon" aria-label={t("tables.deleteSpace", "Xoá khu vực")} onClick={onDelete}>
               <Trash2 className="h-4 w-4" />
             </Button>
           </div>
@@ -85,6 +86,7 @@ export function CreateSpaceDialog({ open, onOpenChange }: CreateSpaceDialogProps
           setDescription("");
           setFloor("");
         },
+        onError: (err) => toast.error((err as Error).message),
       }
     );
   };
@@ -179,6 +181,7 @@ export function EditSpaceDialog({ space, onClose }: EditSpaceDialogProps) {
       },
       {
         onSuccess: () => onClose(),
+        onError: (err) => toast.error((err as Error).message),
       }
     );
   };

@@ -3,88 +3,99 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, Store, Printer, MonitorCog, Map as MapIcon, Smartphone } from "lucide-react";
+import { Building2, Map as MapIcon, MonitorCog, Printer, Smartphone, Store } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
-import { useTranslation } from "@/stores/lang-store";
+import { UnsavedChangesGuard } from "@/components/settings/unsaved-guard";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/stores/auth-store";
+import { useTranslation } from "@/stores/lang-store";
 
 /**
- * Khung chung cho Cài đặt.
+ * Khung chung cho Cài đặt: danh sách mục bên trái (màn hẹp thì thành dải trượt
+ * ngang), biểu mẫu bên phải. Mỗi mục là một ĐƯỜNG DẪN THẬT, chia theo VIỆC chứ
+ * không theo bảng dữ liệu — "In ấn" gom hết cấu hình in.
  *
- * Trước đây cả 5 mục nhét trong MỘT trang, chuyển mục bằng `useState` — tải lại
- * trang là mất chỗ đang xem, không gửi link cho ai được. Giờ mỗi mục là một
- * đường dẫn thật.
- *
- * Các mục chia theo VIỆC chứ không theo bảng dữ liệu. Đáng chú ý: "In ấn" gom cả
- * ba chỗ cấu hình in vốn nằm rải ở tab Chi nhánh / Hóa đơn / Thiết bị.
- *
- * Dùng thẻ liên kết chứ KHÔNG dùng `Tabs` của Radix: đây là điều hướng giữa các
- * trang thật, không phải đổi khung nội dung. Kiểu dáng vẫn chép đúng lớp CSS của
- * `TabsList`/`TabsTrigger` để nhìn giống hệt các trang khác.
+ * Dòng nhỏ dưới tên mục ghi thiết lập đó áp dụng cho đâu, theo nơi lưu thật.
  */
-
 const SECTIONS = [
-  { href: "/settings/shop", icon: Building2, key: "settings.tabShop", fallback: "Quán" },
-  { href: "/settings/branches", icon: Store, key: "settings.tabBranches", fallback: "Chi nhánh" },
-  { href: "/settings/printing", icon: Printer, key: "settings.tabPrinting", fallback: "In ấn" },
-  { href: "/settings/pos", icon: MonitorCog, key: "settings.tabPos", fallback: "Màn bán hàng" },
-  { href: "/settings/floor", icon: MapIcon, key: "settings.tabFloor", fallback: "Sơ đồ bàn" },
-  { href: "/settings/device", icon: Smartphone, key: "settings.tabDevice", fallback: "Thiết bị này" },
+  { href: "/settings/shop", icon: Building2, vi: "Quán", en: "Shop", scopeVi: "Cả quán + chi nhánh", scopeEn: "Shop + branch" },
+  { href: "/settings/branches", icon: Store, vi: "Chi nhánh", en: "Branches", scopeVi: "Cả quán", scopeEn: "Whole shop" },
+  { href: "/settings/printing", icon: Printer, vi: "In ấn", en: "Printing", scopeVi: "Theo chi nhánh", scopeEn: "Per branch" },
+  { href: "/settings/pos", icon: MonitorCog, vi: "Màn bán hàng", en: "Sales screen", scopeVi: "Theo chi nhánh", scopeEn: "Per branch" },
+  { href: "/settings/floor", icon: MapIcon, vi: "Sơ đồ bàn", en: "Floor plan", scopeVi: "Theo chi nhánh", scopeEn: "Per branch" },
+  { href: "/settings/device", icon: Smartphone, vi: "Thiết bị này", en: "This device", scopeVi: "Chỉ máy này", scopeEn: "This device" },
 ] as const;
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
-  const { t } = useTranslation();
+  const { lang } = useTranslation();
+  const vi = lang === "vi";
   const pathname = usePathname();
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const branchId = useAuthStore((s) => s.selectedBranchId);
+  const navRef = useRef<HTMLElement | null>(null);
 
-  // Kéo mục đang chọn vào giữa tầm nhìn.
-  // ⚠️ TUYỆT ĐỐI không dùng `scrollIntoView`: nó cuộn MỌI khung cha, mà `<main>`
-  // của bảng điều khiển là khung cuộn ngang → sẽ đẩy lệch NGANG cả trang, tiêu đề
-  // và logo bị cắt cụt bên trái. Đã mắc đúng lỗi này ở trang Bàn ăn. Đặt thẳng
-  // `scrollLeft` thì không lan ra cha.
+  // Màn hẹp: kéo mục đang chọn vào giữa tầm nhìn.
+  // ⚠️ TUYỆT ĐỐI không dùng `scrollIntoView`: nó cuộn MỌI khung cha, đẩy lệch ngang
+  // cả trang. Đặt thẳng `scrollLeft` thì không lan ra cha.
   useEffect(() => {
-    const box = scrollRef.current;
+    const box = navRef.current;
     const el = box?.querySelector<HTMLElement>(`[data-section="${pathname}"]`);
     if (!box || !el) return;
     box.scrollLeft = el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2;
   }, [pathname]);
 
   return (
-    <div className="space-y-5">
-      <PageHeader title={t("settings.title")} description={t("settings.description")} />
+    <div className="@container space-y-4">
+      <PageHeader
+        title={vi ? "Cài đặt" : "Settings"}
+        description={
+          vi
+            ? "Mỗi mục ghi rõ áp dụng cho cả quán, một chi nhánh hay chỉ máy này."
+            : "Each section says whether it applies to the shop, one branch or this device."
+        }
+      />
 
-      <div className="relative">
-        <div
-          ref={scrollRef}
-          className="flex items-center overflow-x-auto pr-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      <div className="grid grid-cols-1 items-start gap-4 @[56rem]:grid-cols-[14rem_minmax(0,1fr)]">
+        <nav
+          ref={navRef}
+          aria-label={vi ? "Các mục cài đặt" : "Settings sections"}
+          className="relative -mx-1 flex min-w-0 gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] @[56rem]:sticky @[56rem]:top-0 @[56rem]:mx-0 @[56rem]:flex-col @[56rem]:gap-0.5 @[56rem]:rounded-2xl @[56rem]:border @[56rem]:border-border @[56rem]:bg-card @[56rem]:p-2 @[56rem]:shadow-sm"
         >
-          <nav className="inline-flex h-11 shrink-0 items-center justify-center gap-1 rounded-lg bg-muted p-1 text-muted-foreground">
-            {SECTIONS.map(({ href, icon: Icon, key, fallback }) => {
-              const active = pathname === href || pathname.startsWith(`${href}/`);
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  data-section={href}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium ring-offset-background transition-all",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                    active && "bg-background text-foreground shadow",
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                  {t(key, fallback)}
-                </Link>
-              );
-            })}
-          </nav>
+          {SECTIONS.map(({ href, icon: Icon, ...s }) => {
+            const active = pathname === href || pathname.startsWith(`${href}/`);
+            return (
+              <Link
+                key={href}
+                href={href}
+                data-section={href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex min-h-11 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-xl border px-3 text-sm font-medium transition-colors @[56rem]:border-transparent @[56rem]:py-2",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  active
+                    ? "border-primary/40 bg-primary/10 font-semibold text-accent-text"
+                    : "border-border bg-card text-foreground/75 hover:bg-muted hover:text-foreground",
+                )}
+              >
+                <Icon className="h-4.5 w-4.5 shrink-0" />
+                <span>
+                  {vi ? s.vi : s.en}
+                  <span className="hidden text-xs font-normal text-muted-foreground @[56rem]:block">
+                    {vi ? s.scopeVi : s.scopeEn}
+                  </span>
+                </span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* key theo chi nhánh: đổi chi nhánh là bỏ bản nháp của chi nhánh cũ, không lưu
+            nhầm sang chi nhánh mới. */}
+        <div key={branchId ?? "none"} className="min-w-0">
+          {children}
         </div>
-        {/* Vệt mờ mép phải: báo còn mục nữa bên phải, vì thanh cuộn đã ẩn. */}
-        <div className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-background to-transparent" />
       </div>
 
-      {children}
+      <UnsavedChangesGuard />
     </div>
   );
 }

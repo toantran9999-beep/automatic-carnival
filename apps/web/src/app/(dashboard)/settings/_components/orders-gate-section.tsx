@@ -1,32 +1,35 @@
 "use client";
 
 import { useState } from "react";
-import { Input } from "@restai/ui/components/input";
-import { Button } from "@restai/ui/components/button";
 import { toast } from "sonner";
+import { Button } from "@restai/ui/components/button";
+import { PasswordInput } from "@restai/ui/components/password-input";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { SettingRow, SettingSection } from "@/components/settings/setting-row";
+import { useBranchSettings } from "@/hooks/use-settings";
 import { apiFetch } from "@/lib/fetcher";
 import { useAuthStore } from "@/stores/auth-store";
-import { useBranchSettings } from "@/hooks/use-settings";
-import { SettingSection, SettingRow } from "@/components/settings/setting-row";
+import { useTranslation } from "@/stores/lang-store";
 
 /**
  * Mã mở khoá tab Đơn hàng.
  *
- * ⚠️ Có nút Lưu RIÊNG, không đi chung `SettingsSaveBar` của trang: mã lưu qua
- * đường riêng `PUT /api/settings/orders-gate` với quyền `org:update` (chỉ chủ
- * quán), khác hẳn `PATCH /settings/branch` mà quản lý chi nhánh cũng dùng được.
- * Gộp chung nút Lưu là mã rơi vào đường quyền thấp hơn.
+ * ⚠️ Có nút lưu RIÊNG, không đi chung thanh Lưu của trang: mã lưu qua đường riêng
+ * `PUT /api/settings/orders-gate` với quyền `org:update` (chỉ chủ quán), khác hẳn
+ * `PATCH /settings/branch` mà quản lý chi nhánh cũng dùng được.
  *
  * Máy chủ không bao giờ trả mã về đây — chỉ có cờ `code_set`.
  */
 export function OrdersGateSection() {
-  const { user } = useAuthStore();
+  const { lang } = useTranslation();
+  const vi = lang === "vi";
+  const user = useAuthStore((s) => s.user);
   const { data: branch, refetch } = useBranchSettings();
   const [code, setCode] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmOff, setConfirmOff] = useState(false);
 
-  // Chỉ chủ quán thấy khối này; máy chủ cũng chặn bằng `org:update`, hai bên
-  // phải khớp nhau.
+  // Máy chủ cũng chặn bằng `org:update`, hai bên phải khớp nhau.
   if (!user || !["super_admin", "org_admin"].includes(user.role)) return null;
 
   const isSet = Boolean((branch as any)?.settings?.orders_gate?.code_set);
@@ -39,10 +42,15 @@ export function OrdersGateSection() {
         body: JSON.stringify({ code: nextCode }),
       });
       setCode("");
+      setConfirmOff(false);
       await refetch();
-      toast.success(nextCode ? "Đã đặt mã mở khoá" : "Đã bỏ khoá tab Đơn hàng");
+      toast.success(
+        nextCode
+          ? vi ? "Đã đặt mã mở khoá" : "Unlock code set"
+          : vi ? "Đã bỏ khoá tab Đơn hàng" : "Orders tab unlocked",
+      );
     } catch (e: any) {
-      toast.error(e?.message || "Không lưu được");
+      toast.error(e?.message || (vi ? "Không lưu được" : "Could not save"));
     } finally {
       setSaving(false);
     }
@@ -50,47 +58,66 @@ export function OrdersGateSection() {
 
   return (
     <SettingSection
-      title="Khoá tab Đơn hàng"
-      description="Đặt mã thì nhân viên phải nhập mới xem được đơn cũ (cả tab Đơn hàng lẫn nút Lịch sử trên thẻ bàn). Quản lý trở lên không cần nhập."
+      title={vi ? "Khoá xem đơn cũ" : "Lock past orders"}
+      description={
+        vi
+          ? "Có mã thì nhân viên phải nhập mới xem được đơn cũ (tab Đơn hàng và nút Lịch sử trên thẻ bàn). Quản lý trở lên không cần nhập."
+          : "Staff must enter the code to see past orders. Managers do not."
+      }
+      scope="branch"
     >
       <SettingRow
-        label="Mã mở khoá"
+        label={vi ? "Mã mở khoá" : "Unlock code"}
+        htmlFor="ordersGateCode"
         help={
           isSet
-            ? "Đang khoá. Gõ mã mới để đổi, hoặc bấm Bỏ khoá để mở cho mọi người."
-            : "Chưa khoá — ai cũng xem được đơn cũ. Đặt mã từ 4 ký tự trở lên."
+            ? vi ? "Đang khoá. Gõ mã mới để đổi." : "Locked. Type a new code to change it."
+            : vi
+              ? "Chưa khoá, ai cũng xem được đơn cũ. Mã từ 4 ký tự."
+              : "Not locked. Use at least 4 characters."
         }
+        stacked
       >
-        <div className="flex w-full flex-col gap-2 sm:flex-row">
-          <Input
-            type="password"
-            inputMode="numeric"
-            autoComplete="new-password"
-            placeholder={isSet ? "Gõ mã mới để đổi" : "Đặt mã"}
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-          />
-          <div className="flex gap-2">
+        <PasswordInput
+          id="ordersGateCode"
+          inputMode="numeric"
+          autoComplete="new-password"
+          maxLength={64}
+          showLabel={vi ? "Hiện mã" : "Show code"}
+          hideLabel={vi ? "Ẩn mã" : "Hide code"}
+          placeholder={isSet ? (vi ? "Gõ mã mới để đổi" : "New code") : vi ? "Đặt mã" : "Set a code"}
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button className="h-11" disabled={saving || code.trim().length < 4} onClick={() => save(code.trim())}>
+            {saving ? (vi ? "Đang lưu…" : "Saving…") : isSet ? (vi ? "Đổi mã" : "Change code") : vi ? "Đặt mã" : "Set code"}
+          </Button>
+          {isSet && (
             <Button
-              className="shrink-0"
-              disabled={saving || code.trim().length < 4}
-              onClick={() => save(code.trim())}
+              variant="outline"
+              className="h-11 text-destructive"
+              disabled={saving}
+              onClick={() => setConfirmOff(true)}
             >
-              {saving ? "Đang lưu…" : isSet ? "Đổi mã" : "Đặt mã"}
+              {vi ? "Bỏ khoá" : "Remove lock"}
             </Button>
-            {isSet && (
-              <Button
-                variant="outline"
-                className="shrink-0 text-destructive"
-                disabled={saving}
-                onClick={() => save("")}
-              >
-                Bỏ khoá
-              </Button>
-            )}
-          </div>
+          )}
         </div>
       </SettingRow>
+      <ConfirmDialog
+        open={confirmOff}
+        onOpenChange={setConfirmOff}
+        title={vi ? "Bỏ khoá xem đơn cũ?" : "Remove the lock?"}
+        description={
+          vi
+            ? "Mọi nhân viên sẽ xem được đơn cũ: tên khách, tiền từng đơn, ai bấm đơn."
+            : "All staff will see past orders, including customer names and amounts."
+        }
+        confirmLabel={vi ? "Bỏ khoá" : "Remove lock"}
+        onConfirm={() => save("")}
+        loading={saving}
+      />
     </SettingSection>
   );
 }

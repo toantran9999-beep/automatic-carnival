@@ -17,6 +17,7 @@ import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { BottomNav } from "@/components/shell/bottom-nav";
 import { MobileDrawer } from "@/components/shell/mobile-drawer";
+import { leaveGuard } from "@/stores/unsaved-store";
 import type { BranchOption } from "@/components/shell/branch-picker";
 
 /**
@@ -97,6 +98,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [availableBranches, selectedBranchId, setSelectedBranch, queryClient]);
 
   const closeMenu = useCallback(() => setMobileOpen(false), []);
+  // Hộp "chưa lưu" ở Cài đặt chuyển trang thay cho cú bấm menu → tự đóng menu trượt.
+  useEffect(() => setMobileOpen(false), [pathname]);
 
   if (!user) {
     return (
@@ -146,7 +149,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           orgName={orgName}
           userName={user.name}
           userRole={role}
-          onLogout={handleLogout}
+          onLogout={() => leaveGuard(handleLogout)}
         />
       )}
 
@@ -157,10 +160,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           orgName={orgName}
           branches={availableBranches}
           branchId={selectedBranchId}
-          onBranchChange={handleBranchChange}
+          onBranchChange={(id) => leaveGuard(() => handleBranchChange(id))}
           userName={user.name}
           onOpenMenu={() => setMobileOpen(true)}
-          onLogout={handleLogout}
+          onLogout={() => leaveGuard(handleLogout)}
         />
 
         {!staffNav && (
@@ -172,7 +175,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             orgName={orgName}
             userName={user.name}
             userRole={role}
-            onLogout={handleLogout}
+            onLogout={() => leaveGuard(handleLogout)}
           />
         )}
 

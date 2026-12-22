@@ -32,15 +32,6 @@ export const translations = {
       role_kitchen: "Nhà bếp",
       role_staff: "Nhân viên"
     },
-    login: {
-      title: "Đăng nhập hệ thống",
-      subtitle: "Nhập tài khoản của bạn để tiếp tục",
-      email: "Địa chỉ Email",
-      password: "Mật khẩu",
-      button: "Đăng nhập",
-      loading: "Đang đăng nhập...",
-      error: "Lỗi đăng nhập. Vui lòng kiểm tra lại tài khoản."
-    },
     register: {
       title: "Tạo tài khoản",
       subtitle: "Đăng ký quán cà phê của bạn trên TODA POS",
@@ -576,22 +567,6 @@ export const translations = {
       selectOrder: "Chọn đơn hàng để thanh toán",
       paymentSuccess: "Thanh toán thành công"
     },
-    connections: {
-      title: "Phiên kết nối",
-      subtitle: "Theo dõi phiên bàn và yêu cầu hỗ trợ. Luồng tự gọi món không ưu tiên trong phase 1",
-      pending: "Đang chờ",
-      active: "Hoạt động",
-      completed: "Đã xong",
-      rejected: "Đã từ chối",
-      all: "Tất cả",
-      history: "Lịch sử",
-      noSessions: "Không có phiên kết nối nào",
-      noActiveSessions: "Không có phiên kết nối nào đang hoạt động",
-      table: "Bàn",
-      end: "Kết thúc",
-      reject: "Từ chối",
-      refresh: "Cập nhật"
-    },
     loyalty: {
       title: "Loyalty (Khách hàng thân thiết)",
       coupons: "Khuyến mãi & Mã giảm giá",
@@ -910,15 +885,6 @@ export const translations = {
       role_waiter: "Waiter",
       role_kitchen: "Kitchen",
       role_staff: "Staff"
-    },
-    login: {
-      title: "System Sign In",
-      subtitle: "Enter your credentials to continue",
-      email: "Email Address",
-      password: "Password",
-      button: "Sign In",
-      loading: "Signing in...",
-      error: "Login failed. Please check your credentials."
     },
     register: {
       title: "Create Account",
@@ -1448,22 +1414,6 @@ export const translations = {
       viewReceipt: "Print Receipt",
       selectOrder: "Select order to pay",
       paymentSuccess: "Payment registered successfully"
-    },
-    connections: {
-      title: "Connection Sessions",
-      subtitle: "Track table sessions and service requests. Customer self-ordering is not phase 1 priority",
-      pending: "Pending",
-      active: "Active",
-      completed: "Completed",
-      rejected: "Rejected",
-      all: "All",
-      history: "History",
-      noSessions: "No connection sessions",
-      noActiveSessions: "No active connection sessions",
-      table: "Table",
-      end: "End",
-      reject: "Reject",
-      refresh: "Refresh"
     },
     loyalty: {
       title: "Loyalty Program",

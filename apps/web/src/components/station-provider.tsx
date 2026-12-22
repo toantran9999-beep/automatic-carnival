@@ -10,6 +10,7 @@ import type {
 } from "@restai/types";
 import { useAuthStore } from "@/stores/auth-store";
 import { useStationStore } from "@/stores/station-store";
+import { useStationLinkStore } from "@/stores/station-link-store";
 import { useWebSocket } from "@/hooks/use-websocket";
 import {
   usePrintKitchenTicket,
@@ -369,6 +370,12 @@ export function StationProvider() {
 
   const handleWsMessage = useCallback(
     (msg: WsMessage) => {
+      // Máy chủ nhận / từ chối thẻ đăng nhập — chỉ để trang Kết nối hiện trạng thái.
+      const type = msg.type as string;
+      if (type === "auth:success" || type === "auth:error") {
+        useStationLinkStore.getState().setLink(type === "auth:success" ? "online" : "offline");
+        return;
+      }
       if (msg.type === "print:transfer") {
         handlePrintTransfer(msg.payload as WsPrintTransferPayload);
         return;
@@ -403,6 +410,7 @@ export function StationProvider() {
   const offlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const offlineSpokenRef = useRef(false);
   const handleWsStatus = useCallback((connected: boolean) => {
+    useStationLinkStore.getState().setLink(connected ? "connecting" : "offline");
     if (connected) {
       if (offlineTimerRef.current) clearTimeout(offlineTimerRef.current);
       offlineTimerRef.current = null;

@@ -9,27 +9,47 @@ type ApiFetchOptions = RequestInit & {
   includeBranchHeader?: boolean;
 };
 
-async function refreshAccessToken(): Promise<string | null> {
-  const { refreshToken, setAccessToken, logout } = useAuthStore.getState();
-  if (!refreshToken) return null;
+/** Chưa gia hạn được phiên vì mạng / máy chủ — phiên còn nguyên, lượt gọi sau thử lại. */
+const REFRESH_UNREACHABLE = "Chưa nối được máy chủ. Kiểm tra mạng rồi thử lại.";
 
+/**
+ * Xin thẻ đăng nhập mới. Trả `null` khi phiên đã bị từ chối (và đã đăng xuất).
+ *
+ * ⚠️ CHỈ đăng xuất khi máy chủ trả 401 (hết hạn, bị thu hồi, tài khoản khoá). Rớt
+ * mạng, 502 lúc khởi động lại, 429… thì NÉM LỖI và giữ phiên: thẻ sống có 15 phút
+ * nên lúc nào cũng có máy đang gia hạn, mà máy quầy bị đăng xuất là ngưng in phiếu
+ * cho tới khi có người đăng nhập lại.
+ */
+async function refreshAccessToken(): Promise<string | null> {
+  const { refreshToken } = useAuthStore.getState();
+  if (!refreshToken) return null;
+  // Trong lúc chờ trả lời, người dùng có thể đã đăng xuất hoặc đổi tài khoản.
+  const stillCurrent = () => useAuthStore.getState().refreshToken === refreshToken;
+
+  let status = 0;
+  let newToken: string | undefined;
   try {
     const res = await fetch(`${API_URL}/api/auth/refresh`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken }),
     });
-    const json = await res.json();
-    if (json.success && json.data.accessToken) {
-      setAccessToken(json.data.accessToken);
-      return json.data.accessToken;
-    }
-    logout();
-    return null;
+    status = res.status;
+    if (res.ok) newToken = (await res.json())?.data?.accessToken;
   } catch {
-    logout();
+    // Rớt mạng, hoặc trả về thứ không phải JSON — xử lý chung ở dưới.
+  }
+
+  if (newToken) {
+    if (!stillCurrent()) return null;
+    useAuthStore.getState().setAccessToken(newToken);
+    return newToken;
+  }
+  if (status === 401) {
+    if (stillCurrent()) useAuthStore.getState().logout();
     return null;
   }
+  throw new Error(REFRESH_UNREACHABLE);
 }
 
 export async function apiFetch<T = any>(path: string, options?: ApiFetchOptions): Promise<T> {

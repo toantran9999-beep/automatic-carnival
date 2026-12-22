@@ -29,7 +29,7 @@ import type { BranchOption } from "@/components/shell/branch-picker";
  * trang và ở máy chủ — khung không đụng tới.
  */
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { user, accessToken, isAuthenticated, logout, selectedBranchId, setSelectedBranch } =
+  const { user, accessToken, logout, selectedBranchId, setSelectedBranch } =
     useAuthStore();
   const router = useRouter();
   const pathname = usePathname();
@@ -57,11 +57,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     [selectedBranchId, setSelectedBranch, queryClient],
   );
 
+  /**
+   * Hết phiên thì về trang Đăng nhập, kể cả khi đang mở dở (máy chủ thu hồi phiên,
+   * tài khoản bị khoá): theo dõi `accessToken` chứ không chỉ kiểm lúc mở trang, kẻo
+   * kẹt mãi ở "Đang tải…". Mã QR kết nối đang quét dở được mang theo.
+   *
+   * ⚠️ Đọc bằng getState(): lần vẽ đầu của Next chưa có dữ liệu trong máy.
+   */
   useEffect(() => {
-    if (!isAuthenticated()) {
-      router.push("/login");
-    }
-  }, [isAuthenticated, router]);
+    const s = useAuthStore.getState();
+    if (s.user && s.accessToken) return;
+    const connect =
+      pathname === "/connections" && new URLSearchParams(window.location.search).get("connect");
+    router.replace(connect ? `/login?connect=${encodeURIComponent(connect)}` : "/login");
+  }, [user, accessToken, pathname, router]);
 
   /**
    * Chặn THẬT đường dẫn theo vai trò. `allowedPaths` trước đây chỉ dùng để lọc menu,

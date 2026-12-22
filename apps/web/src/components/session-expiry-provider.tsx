@@ -10,7 +10,7 @@ import { useStationStore } from "@/stores/station-store";
 export const SESSION_MAX_MS = 8 * 60 * 60 * 1000;
 
 /** Vai trò KHÔNG bị giới hạn giờ — chủ quán xem sổ buổi tối không lý gì bị đá ra. */
-const UNLIMITED_ROLES = ["super_admin", "org_admin", "branch_manager"];
+export const UNLIMITED_ROLES = ["super_admin", "org_admin", "branch_manager"];
 
 /**
  * Giới hạn 8 tiếng cho phiên trên máy nhân viên.

@@ -1,31 +1,32 @@
 "use client";
 
+import { cn } from "@/lib/utils";
 import { useTranslation } from "@/stores/lang-store";
-import { Button } from "@restai/ui/components/button";
 
+const LANGS = [
+  { key: "vi", label: "Tiếng Việt" },
+  { key: "en", label: "English" },
+] as const;
+
+/** Đổi ngôn ngữ ở trang Đăng nhập. Trong app thì nằm ở nút Giao diện (`theme-switcher`). */
 export function LanguageSwitcher() {
   const { lang, setLang } = useTranslation();
-
   return (
-    <div className="flex items-center gap-1 border rounded-md p-0.5 bg-muted/50">
-      <Button
-        type="button"
-        variant={lang === "vi" ? "default" : "ghost"}
-        size="sm"
-        className="h-7 px-2.5 text-xs font-semibold"
-        onClick={() => setLang("vi")}
-      >
-        VI
-      </Button>
-      <Button
-        type="button"
-        variant={lang === "en" ? "default" : "ghost"}
-        size="sm"
-        className="h-7 px-2.5 text-xs font-semibold"
-        onClick={() => setLang("en")}
-      >
-        EN
-      </Button>
+    <div role="group" aria-label="Ngôn ngữ / Language" className="flex gap-0.5 rounded-xl bg-muted p-1">
+      {LANGS.map((l) => (
+        <button
+          key={l.key}
+          type="button"
+          aria-pressed={lang === l.key}
+          onClick={() => setLang(l.key)}
+          className={cn(
+            "h-11 rounded-lg px-4 text-sm font-semibold transition-colors",
+            lang === l.key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {l.label}
+        </button>
+      ))}
     </div>
   );
 }

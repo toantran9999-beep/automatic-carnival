@@ -1,52 +1,39 @@
 "use client";
 
 import { useAuthStore } from "@/stores/auth-store";
-import { useRouter } from "next/navigation";
-import { landingPathForRole } from "@/lib/roles";
 
-export function useAuth() {
-  const {
-    user,
-    accessToken,
-    setAuth,
-    logout: clearAuth,
-    isAuthenticated,
-    selectedBranchId,
-    setSelectedBranch,
-  } = useAuthStore();
-  const router = useRouter();
+export type LoginFailure = "wrong" | "busy" | "network" | "server";
 
-  const login = async (email: string, password: string) => {
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_API_URL}/api/auth/login`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      }
+/** Lỗi đăng nhập đã phân loại, để trang Đăng nhập nói đúng việc cần làm (theo VI/EN). */
+export class LoginError extends Error {
+  constructor(public kind: LoginFailure) {
+    super(kind);
+  }
+}
+
+/**
+ * Đăng nhập rồi ghi phiên vào `auth-store`. KHÔNG chuyển trang ở đây: trang Đăng nhập
+ * tự đi khi thấy phiên, nên quét mã QR kết nối lúc chưa đăng nhập vẫn tới đúng chỗ.
+ */
+export async function login(email: string, password: string): Promise<void> {
+  const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+  let res: Response;
+  try {
+    res = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+  } catch {
+    throw new LoginError("network");
+  }
+  const json = await res.json().catch(() => null);
+  if (!json?.success) {
+    // 400 = email/mật khẩu sai khuôn, với người gõ thì cũng là "không đúng".
+    throw new LoginError(
+      res.status === 401 || res.status === 400 ? "wrong" : res.status === 429 ? "busy" : "server",
     );
-    const data = await res.json();
-    if (!data.success)
-      throw new Error(data.error?.message || "Error al iniciar sesion");
-    setAuth(data.data.user, data.data.accessToken, data.data.refreshToken);
-    if (data.data.user.branches?.length > 0) {
-      setSelectedBranch(data.data.user.branches[0]);
-    }
-    router.push(landingPathForRole(data.data.user.role));
-  };
-
-  const logout = () => {
-    clearAuth();
-    router.push("/login");
-  };
-
-  return {
-    user,
-    accessToken,
-    selectedBranchId,
-    setSelectedBranch,
-    login,
-    logout,
-    isAuthenticated: isAuthenticated(),
-  };
+  }
+  const { user, accessToken, refreshToken } = json.data;
+  useAuthStore.getState().setAuth(user, accessToken, refreshToken);
 }

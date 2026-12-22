@@ -82,10 +82,11 @@ export function useWebSocket(
 
       ws.onclose = () => {
         stopHeartbeat();
+        // Tự mình đóng (đổi thẻ đăng nhập, tắt trạm) thì KHÔNG phải mất kết nối: đường
+        // truyền mới có thể đã mở trước khi cái cũ báo đóng xong.
+        if (cancelled) return;
         onStatusRef.current?.(false);
-        if (!cancelled) {
-          setTimeout(attemptConnect, 3000);
-        }
+        setTimeout(attemptConnect, 3000);
       };
 
       wsRef.current = ws;

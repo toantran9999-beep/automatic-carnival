@@ -33,7 +33,7 @@ export function AttentionStrip({
       ? [{ key: "unprinted", n: unprinted, tone: "bad" as const, label: vi ? "Bàn có phiếu CHƯA IN" : "Tables with unprinted tickets", href: "/tables" }]
       : []),
     { key: "open", n: openOrders, tone: "warn", label: vi ? "Đơn đang mở" : "Open orders", href: "/orders" },
-    { key: "low", n: low, tone: "bad", label: vi ? "Tồn thấp / âm kho" : "Low / negative stock", href: "/inventory" },
+    { key: "low", n: low, tone: "bad", label: vi ? "Tồn thấp / âm kho" : "Low / negative stock", href: "/inventory?loc=can-xem" },
   ];
 
   return (

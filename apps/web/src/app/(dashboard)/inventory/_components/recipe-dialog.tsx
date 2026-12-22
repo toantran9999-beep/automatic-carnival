@@ -53,7 +53,7 @@ export function RecipeDialog({
   menuItem: { id: string; name: string } | null;
   items: any[];
 }) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const createRecipe = useCreateRecipe();
   const { data: recipeData, isLoading } = useRecipe(open ? (menuItem?.id ?? "") : "");
 
@@ -124,8 +124,25 @@ export function RecipeDialog({
     e.preventDefault();
     if (!menuItem) return;
 
+    // Dòng dở dang thì DỪNG LẠI báo, đừng lẳng lặng bỏ: lưu là ghi đè cả công thức, nên
+    // dòng bị bỏ qua cũng là nguyên liệu bị xoá.
+    const half =
+      base.some((i) => !!i.inventoryItemId !== !!i.quantityUsed) ||
+      mods.some((m) => !m.inventoryItemId && !!parseFloat(m.quantityDelta));
+    if (half) {
+      toast.error(
+        lang === "vi"
+          ? "Có dòng thiếu nguyên liệu hoặc số lượng — điền đủ hoặc bấm ✕ bỏ dòng đó"
+          : "A row is missing its ingredient or quantity",
+      );
+      return;
+    }
+
     const validBase = base.filter((i) => i.inventoryItemId && i.quantityUsed);
-    if (validBase.length === 0) return;
+    if (validBase.length === 0) {
+      toast.error(lang === "vi" ? "Công thức nền cần ít nhất một nguyên liệu có số lượng" : "Add at least one base ingredient");
+      return;
+    }
 
     // Delta = 0 là không chênh gì cả — ghi vào chỉ tốn dòng, nhưng KHÔNG lọc số âm:
     // "Ít ngọt −3g" chính là dạng phổ biến nhất ở đây.
@@ -160,14 +177,31 @@ export function RecipeDialog({
     }
   }
 
-  const itemName = (id: string) => items.find((i: any) => i.id === id)?.name ?? "";
-  const itemUnit = (id: string) => items.find((i: any) => i.id === id)?.unit ?? "";
+  /**
+   * Nguyên liệu đã ẩn khỏi kho nhưng công thức còn trỏ tới: vẫn phải có trong hộp chọn,
+   * kẻo dòng đó hiện trống và người dùng tưởng công thức bị mất.
+   */
+  const options = useMemo(() => {
+    const known = new Set(items.map((i: any) => i.id));
+    const extra = new Map<string, any>();
+    const hidden = lang === "vi" ? "đã ẩn" : "hidden";
+    for (const i of ingredients) {
+      if (!known.has(i.inventory_item_id))
+        extra.set(i.inventory_item_id, { id: i.inventory_item_id, name: `${i.item_name} — ${hidden}`, unit: i.item_unit });
+    }
+    for (const r of modifierRows) {
+      const id = r.inventory_item_id;
+      if (id && !r.replaces_item_id && !known.has(id) && !extra.has(id))
+        extra.set(id, { id, name: lang === "vi" ? "Nguyên liệu đã ẩn" : "Hidden ingredient", unit: "?" });
+    }
+    return [...items, ...extra.values()];
+  }, [items, ingredients, modifierRows, lang]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* overflow-x-hidden: khoá một chiều overflow là chiều kia tự thành auto, và
           trượt ngang sẽ cắt cụt chữ mà không báo gì. */}
-      <DialogContent className="max-h-[85vh] overflow-y-auto overflow-x-hidden">
+      <DialogContent className="@container max-h-[90dvh] max-w-2xl overflow-y-auto overflow-x-hidden">
         <DialogHeader>
           <DialogTitle>{menuItem?.name ?? t("inventory.recipeDetails")}</DialogTitle>
         </DialogHeader>
@@ -179,7 +213,7 @@ export function RecipeDialog({
             ))}
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={handleSubmit} className="min-w-0 space-y-6">
             {/* --- Công thức nền --- */}
             <div className="space-y-2">
               <Label>{t("inventory.recipeBase")}</Label>
@@ -195,7 +229,7 @@ export function RecipeDialog({
                       <SelectValue placeholder={t("inventory.items")} />
                     </SelectTrigger>
                     <SelectContent>
-                      {items.map((item: any) => (
+                      {options.map((item: any) => (
                         <SelectItem key={item.id} value={item.id}>
                           {item.name} ({item.unit})
                         </SelectItem>
@@ -251,7 +285,7 @@ export function RecipeDialog({
                 </p>
 
                 {mods.map((row, index) => (
-                  <div key={index} className="flex items-center gap-2">
+                  <div key={index} className="flex flex-wrap items-center gap-2 border-b border-border pb-3 last:border-0 @[34rem]:flex-nowrap @[34rem]:border-0 @[34rem]:pb-0">
                     <Select
                       value={row.modifierId || "none"}
                       onValueChange={(v) => {
@@ -273,7 +307,7 @@ export function RecipeDialog({
                         );
                       }}
                     >
-                      <SelectTrigger className="min-w-0 flex-1">
+                      <SelectTrigger className="min-w-0 basis-full @[34rem]:flex-1 @[34rem]:basis-0">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -295,7 +329,7 @@ export function RecipeDialog({
                         <SelectValue placeholder={t("inventory.items")} />
                       </SelectTrigger>
                       <SelectContent>
-                        {items.map((item: any) => (
+                        {options.map((item: any) => (
                           <SelectItem key={item.id} value={item.id}>
                             {item.name} ({item.unit})
                           </SelectItem>

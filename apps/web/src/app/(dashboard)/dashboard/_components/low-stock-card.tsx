@@ -27,7 +27,7 @@ export function LowStockCard() {
       <header className="mb-2 flex items-center gap-2">
         <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" aria-hidden />
         <h2 className="text-base font-bold">{t("dashboard.lowStock")}</h2>
-        <Link href="/inventory" className={cn(buttonVariants({ variant: "ghost" }), "ml-auto")}>
+        <Link href="/inventory?loc=can-xem" className={cn(buttonVariants({ variant: "ghost" }), "ml-auto")}>
           {items.length > 0 ? `${items.length} ${vi ? "mục" : "items"}` : t("dashboard.viewInventory")}
           <ChevronRight className="ml-1 h-4 w-4" aria-hidden />
         </Link>

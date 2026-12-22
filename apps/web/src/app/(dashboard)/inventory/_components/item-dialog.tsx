@@ -128,10 +128,10 @@ export function ItemDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto overflow-x-hidden">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto overflow-x-hidden">
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? t("common.edit") : t("inventory.addIngredient")}
+            {isEdit ? (lang === "vi" ? "Sửa nguyên liệu" : "Edit ingredient") : t("inventory.addIngredient")}
           </DialogTitle>
         </DialogHeader>
 
@@ -177,6 +177,10 @@ export function ItemDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  {/* Đơn vị lạ của nguyên liệu cũ (hộp, bình…) vẫn phải hiện, kẻo ô trống trơn. */}
+                  {!["g", "ml", "cái", "túi", "gói", "trái", "hũ", "chai"].includes(form.unit) && (
+                    <SelectItem value={form.unit}>{form.unit}</SelectItem>
+                  )}
                   {/* Kho đếm theo g/ml vì SOP viết theo g/ml — để kg/lít lên đầu là
                       mời người dùng nhập sai đơn vị so với công thức. */}
                   <SelectItem value="g">{lang === "vi" ? "Gam (g)" : "Grams (g)"}</SelectItem>
@@ -206,6 +210,14 @@ export function ItemDialog({
               />
             </div>
           </div>
+
+          {isEdit && form.unit !== item.unit && (
+            <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+              {lang === "vi"
+                ? `Đổi "${item.unit}" thành "${form.unit}" KHÔNG quy đổi số tồn, giá vốn và công thức đang có — các con số cũ giữ nguyên. Nhớ kiểm kê và rà lại công thức sau khi đổi.`
+                : "Changing the unit does NOT convert existing stock, cost or recipes."}
+            </p>
+          )}
 
           <div className="grid grid-cols-2 gap-4">
             {/* Tồn ban đầu chỉ có lúc TẠO MỚI. Sửa tồn phải đi qua phiếu kho. */}

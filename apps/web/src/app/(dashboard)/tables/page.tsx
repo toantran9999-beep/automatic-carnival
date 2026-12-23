@@ -1,7 +1,5 @@
 "use client";
 
-import { useUiFallback } from "@/lib/ui-fallback";
-import { LegacyTablesPage } from "./_legacy/tables-page";
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@restai/ui/components/button";
@@ -70,7 +68,7 @@ function isFromEarlierDay(iso: string, now: number): boolean {
   return new Date(iso).toDateString() !== new Date(now).toDateString();
 }
 
-function TablesPageNew() {
+export default function TablesPage() {
   const { t, lang } = useTranslation();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("all");
@@ -742,12 +740,4 @@ function TablesPageNew() {
       />
     </div>
   );
-}
-
-/**
- * Công tắc dự phòng (lib/ui-fallback.ts): máy bật "Bàn ăn kiểu cũ" thì dùng bản
- * trước Đợt 2. Xoá khi Đợt 2 chạy ổn.
- */
-export default function TablesPage() {
-  return useUiFallback("tables") ? <LegacyTablesPage /> : <TablesPageNew />;
 }

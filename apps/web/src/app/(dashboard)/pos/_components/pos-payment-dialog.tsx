@@ -1,7 +1,5 @@
 "use client";
 
-import { useUiFallback } from "@/lib/ui-fallback";
-import { PosPaymentDialog as PosPaymentDialogLegacy } from "./_legacy/pos-payment-dialog";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { WsMessage } from "@restai/types";
@@ -45,7 +43,7 @@ interface PosPaymentDialogProps {
   onSuccess: () => void;
 }
 
-function PosPaymentDialogNew({
+export function PosPaymentDialog({
   open,
   onOpenChange,
   orderId,
@@ -747,12 +745,4 @@ function PosPaymentDialogNew({
       </DialogContent>
     </Dialog>
   );
-}
-
-/**
- * Công tắc dự phòng (lib/ui-fallback.ts): máy bật "Bán hàng kiểu cũ" thì dùng
- * bản trước Đợt 2 — cùng props. Xoá khi Đợt 2 chạy ổn.
- */
-export function PosPaymentDialog(props: Parameters<typeof PosPaymentDialogNew>[0]) {
-  return useUiFallback("pos") ? <PosPaymentDialogLegacy {...props} /> : <PosPaymentDialogNew {...props} />;
 }

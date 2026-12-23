@@ -26,9 +26,6 @@
       "@/*": [
         "./src/*"
       ],
-      "@restai/ui": [
-        "../../packages/ui/src"
-      ],
       "@restai/ui/*": [
         "../../packages/ui/src/*"
       ],

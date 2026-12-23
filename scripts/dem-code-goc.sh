@@ -7,12 +7,15 @@
 #   bash scripts/dem-code-goc.sh --file     # in thêm từng file (nhiều → ít)
 #
 # Quét MỌI file trong git (không chỉ .ts) trừ lockfile và file nhị phân.
+# File shadcn/ui (MIT, liệt kê trong packages/ui/NOTICE) KHÔNG tính: tác giả RestAI cũng chỉ
+# chép về, đã so từng file ngày 23/12/2026.
 # `git blame -w` bỏ qua thay đổi chỉ khoảng trắng/CRLF — đổi thụt lề không tính là viết lại.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TMP=$(mktemp); trap 'rm -f "$TMP"' EXIT
 git ls-files | grep -vE '(^|/)bun\.lock$|\.(png|jpe?g|webp|gif|ico|svg|woff2?|ttf|mp3|wav|apk|jar|keystore|p12)$' \
+  | grep -vxFf <(grep -oE 'src/[A-Za-z0-9./-]+\.tsx?' packages/ui/NOTICE | sed 's#^#packages/ui/#') \
   | while IFS= read -r f; do
       n=$(git blame --line-porcelain -w HEAD -- "$f" 2>/dev/null | grep -c '^author Vicenzo$' || true)
       [ "${n:-0}" -gt 0 ] && printf '%s\t%s\n' "$n" "$f"

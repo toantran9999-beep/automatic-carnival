@@ -162,30 +162,23 @@ const SelectSeparator = React.forwardRef<
 ));
 SelectSeparator.displayName = SelectPrimitive.Separator.displayName;
 
-// ---------------------------------------------------------------------------
-// Native Select — kept for sidebar and special cases that need native behavior
-// ---------------------------------------------------------------------------
-
-export interface NativeSelectProps
-  extends React.SelectHTMLAttributes<HTMLSelectElement> {}
-
-const NativeSelect = React.forwardRef<HTMLSelectElement, NativeSelectProps>(
-  ({ className, children, ...props }, ref) => {
-    return (
-      <select
-        ref={ref}
-        className={cn(
-          "flex h-11 w-full rounded-md border border-input bg-background text-foreground px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-          className
-        )}
-        {...props}
-      >
-        {children}
-      </select>
-    );
-  }
-);
-NativeSelect.displayName = "NativeSelect";
+/**
+ * `<select>` thường của trình duyệt, cao 44px — cho bộ lọc và danh sách dài: điện
+ * thoại mở bảng chọn sẵn của máy, và cho phép mục có giá trị rỗng (Radix thì không).
+ */
+function NativeSelect({ className, ...props }: React.ComponentProps<"select">) {
+  return (
+    <select
+      className={cn(
+        "h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm",
+        "outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+        "disabled:cursor-not-allowed disabled:opacity-50",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
 
 export {
   Select,

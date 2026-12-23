@@ -16,8 +16,7 @@
       "@restai/db": ["./packages/db/src"],
       "@restai/validators": ["./packages/validators/src"],
       "@restai/types": ["./packages/types/src"],
-      "@restai/config": ["./packages/config/src"],
-      "@restai/ui": ["./packages/ui/src"]
+      "@restai/config": ["./packages/config/src"]
     }
   },
   "exclude": ["node_modules", "dist", ".next"]

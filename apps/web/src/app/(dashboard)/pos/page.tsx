@@ -504,8 +504,10 @@ export default function PosPage() {
   // (Thu tiền ngay / Tạm tính) chui xuống dưới thanh menu.
   // Nhân viên có thanh menu đáy ở MỌI cỡ màn hình; quản lý chỉ dưới 768px.
   const staffNav = !!user && ["cashier", "waiter", "kitchen"].includes(user.role);
+  // `-mb-4`: <main> chừa đáy 80px mà thanh menu chỉ 65px, dư 15px làm cả trang nhúc nhích
+  // khi vuốt. Lề âm chỉ bỏ phần cuộn thừa, không đổi vị trí hay chiều cao gì trên màn.
   const posHeightClass = staffNav
-    ? "h-[calc(100dvh-8.875rem)] md:h-[calc(100dvh-8.625rem)]"
+    ? "-mb-4 h-[calc(100dvh-8.875rem)] md:h-[calc(100dvh-8.625rem)]"
     : "h-[calc(100dvh-8.875rem)] md:h-[calc(100dvh-5.75rem)]";
 
   // Cổng: quản lý/admin không bán hàng — khoá HẲN màn này thay vì mở ra rồi vô hiệu

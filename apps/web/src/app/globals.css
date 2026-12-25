@@ -17,6 +17,7 @@
    Giá trị dưới đây chỉ là dự phòng khi script đầu trang chưa chạy (cổ vịt, nền sáng).
    ⚠️ Đổi --card / --background thì sửa cả màu nền trong lib/accent-tokens.ts. */
 :root {
+  color-scheme: light;
   --accent-runtime: #07494c;
   --accent-ink: #ffffff;
   --accent-text: #07494c;
@@ -62,6 +63,8 @@
 }
 
 .dark {
+  /* Cho thanh cuộn, ô chọn của trình duyệt tối theo — thiếu là trắng toát. */
+  color-scheme: dark;
   --background: #062a2c;
   --foreground: #f0eee9;
   --card: #0c3c3f;

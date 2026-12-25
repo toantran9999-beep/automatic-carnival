@@ -49,7 +49,7 @@
 | Khác | `orders, staff, payments, reports, settings, connections`. |
 | Khách QR | **Đã gỡ 28/10/2026** (0 đơn khách tự gọi từ 30/07). Đặt món qua app sẽ viết MỚI, không dựa code cũ. |
 | Components dùng chung | `print-ticket` (phiếu bếp + in Android), `station-provider` (nghe `order:new` → tự in tại quầy), `station-toggle` (bật/tắt Trạm quầy theo thiết bị), `theme-switcher`, `brand-logo` (logo quán, dùng ảnh gốc làm mặt nạ + `currentColor`), `clock-now`, `sw-register`, `page-header`, `confirm-dialog`. Bộ nút `packages/ui`: nhập theo từng file `@restai/ui/components/<tên>` (không còn cửa gộp `@restai/ui`); file nào lấy từ shadcn thì ghi trong `packages/ui/NOTICE`. `date-picker` nhận/trả `YYYY-MM-DD` theo giờ máy, đừng đổi qua `toISOString()`. |
-| Stores (Zustand) | `auth-store`, `cart-store`, `customer-store`, `lang-store`, `theme-store`, `station-store` (cờ Trạm quầy + chuông, lưu theo thiết bị). |
+| Stores (Zustand) | `auth-store`, `lang-store`, `theme-store`, `orders-gate-store`, `station-link-store`, `unsaved-store`, `station-store` (cờ Trạm quầy + chuông, lưu theo thiết bị). |
 | Hooks | `use-menu`, `use-tables`, `use-orders`, `use-payments`, `use-reports`, `use-dashboard`, `use-settings`, `use-uploads`, `use-ai-images`, `use-inventory/staff`, `use-websocket`, `use-auth`. |
 | Lib | `api-client`, `fetcher` (`apiFetch` tự gắn `x-branch-id`), `translations` (VI/EN), `utils` (`formatCurrency`). |
 

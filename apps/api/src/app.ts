@@ -11,7 +11,6 @@ import { rateLimiter } from "./middleware/rate-limit.js";
 // Import routes
 import { health } from "./routes/health.js";
 import { auth } from "./routes/auth.js";
-import { orgs } from "./routes/orgs.js";
 import { branches } from "./routes/branches.js";
 import { menu } from "./routes/menu.js";
 import { tables } from "./routes/tables.js";
@@ -78,7 +77,6 @@ app.route("/health", health);
 app.route("/api/auth", auth);
 
 // Protected routes (auth middleware applied within each route module)
-app.route("/api/orgs", orgs);
 app.route("/api/branches", branches);
 app.route("/api/menu", menu);
 app.route("/api/tables", tables);

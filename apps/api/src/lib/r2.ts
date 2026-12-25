@@ -1,12 +1,11 @@
 import {
   S3Client,
   PutObjectCommand,
-  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
 } from "@aws-sdk/client-s3";
-import { mkdir, writeFile, unlink, readdir, stat, readFile } from "node:fs/promises";
+import { mkdir, writeFile, readdir, stat, readFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 
@@ -40,15 +39,6 @@ export async function uploadToR2(
       Key: key,
       Body: body,
       ContentType: contentType,
-    }),
-  );
-}
-
-export async function deleteFromR2(key: string) {
-  await s3.send(
-    new DeleteObjectCommand({
-      Bucket: R2_BUCKET_NAME,
-      Key: key,
     }),
   );
 }
@@ -184,18 +174,6 @@ export async function storeUpload(
   }
 
   return url;
-}
-
-export async function deleteUpload(key: string): Promise<void> {
-  if (hasR2Config()) {
-    await deleteFromR2(key);
-    return;
-  }
-  try {
-    await unlink(path.join(localBaseDir(), key));
-  } catch {
-    // file không tồn tại — bỏ qua
-  }
 }
 
 /** Liệt kê toàn bộ key ảnh đã lưu (R2 hoặc đĩa cục bộ), dùng cho script backfill. */

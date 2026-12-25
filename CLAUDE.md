@@ -39,7 +39,7 @@ Hook trong `.claude/` (Python, không cần jq): chặn sửa `.env` thật + `m
 - Nhiều phiên Claude chạy song song trên repo này: **chỉ `git add` đúng file mình sửa**, thấy file lạ đang đổi thì để nguyên.
 - `../social-automation/` là **dự án riêng tạo nhầm chỗ** — không thuộc POS, bỏ qua.
 - Đừng đụng nhóm modifier `Độ đậm` / `Món thêm`, đừng bật `is_required` cho nhóm `Loại hạt` — xem `toda-kb` → `business.md`.
-- `momo key/` — MoMo đã bỏ, chỉ dùng SePay (bấm tay, không webhook).
+- `momo key/` — MoMo và webhook SePay đều đã bỏ; chuyển khoản tự chốt bằng thông báo đẩy ngân hàng (`bank-push`) hoặc bấm tay. Khoá cấu hình `payment.sepay` chỉ còn là TÊN CŨ của số tài khoản tạo mã QR, đừng xoá/đổi.
 
 ## ⚠️ Bẫy im lặng hay dính (chi tiết ở `toda-kb` → `conventions.md`)
 

@@ -67,7 +67,6 @@ function formFrom(branch: any | null) {
     bankCode: (sepay.bank_code || sepay.bankCode || "") as string,
     accountNumber: (sepay.account_number || sepay.accountNumber || "") as string,
     accountName: (sepay.account_name || sepay.accountName || "") as string,
-    webhookSecret: "",
     pushEnabled: Boolean(push.enabled),
     pushSecret: "",
     pushPackages: Array.isArray(push.package_names) ? push.package_names.join(", ") : "com.VCB",
@@ -80,7 +79,8 @@ function formFrom(branch: any | null) {
 }
 type BranchForm = ReturnType<typeof formFrom>;
 
-const SEPAY_KEYS = ["bankCode", "accountNumber", "accountName", "webhookSecret"] as const;
+/** Tài khoản nhận tiền để tạo mã QR. Lưu dưới khoá `payment.sepay` — tên cũ, giữ vì mọi chỗ in QR đang đọc. */
+const BANK_KEYS = ["bankCode", "accountNumber", "accountName"] as const;
 const PUSH_KEYS = ["pushEnabled", "pushSecret", "pushPackages"] as const;
 const MOMO_KEYS = ["momoEnabled", "momoEnv", "momoPartnerCode", "momoAccessKey", "momoSecretKey"] as const;
 
@@ -102,7 +102,6 @@ export function BranchDialog({ branch, onClose }: { branch: any | null; onClose:
 
   const payment = branch?.settings?.payment ?? {};
   const secretSet = {
-    sepay: Boolean(payment.sepay?.webhook_secret_set),
     push: Boolean(payment.bank_push?.secret_set),
     momo: Boolean(payment.momo?.secret_key_set),
   };
@@ -137,14 +136,13 @@ export function BranchDialog({ branch, onClose }: { branch: any | null; onClose:
   /** Ghép phần thanh toán ĐÃ SỬA vào `settings` mới nhất; cổng không đụng thì giữ nguyên. */
   const mergeSettings = (settings: any) => {
     const next = { ...(settings ?? {}), payment: { ...(settings?.payment ?? {}) } };
-    if (changed(SEPAY_KEYS)) {
+    if (changed(BANK_KEYS)) {
       next.payment.sepay = {
         ...next.payment.sepay,
         // Lưu về mã BIN 6 số cho chuẩn VietQR; chưa nhận ra thì giữ chuỗi cũ.
         bank_code: resolveBankBin(form.bankCode) || form.bankCode.trim(),
         account_number: form.accountNumber.trim(),
         account_name: form.accountName.trim(),
-        webhook_secret: form.webhookSecret.trim(),
       };
     }
     if (changed(PUSH_KEYS)) {
@@ -169,7 +167,7 @@ export function BranchDialog({ branch, onClose }: { branch: any | null; onClose:
   };
 
   const save = async () => {
-    const paymentChanged = changed([...SEPAY_KEYS, ...PUSH_KEYS, ...MOMO_KEYS]);
+    const paymentChanged = changed([...BANK_KEYS, ...PUSH_KEYS, ...MOMO_KEYS]);
     setSaving(true);
     try {
       let id: string = branch?.id;
@@ -475,22 +473,12 @@ export function BranchDialog({ branch, onClose }: { branch: any | null; onClose:
               )}
             </Block>
 
-            {/* Hai cổng quán không dùng (chốt 2026): giữ nguyên chức năng, gấp lại cho đỡ rối. */}
+            {/* Cổng quán không dùng (chốt 2026): giữ nguyên chức năng, gấp lại cho đỡ rối. */}
             <details className="rounded-2xl border border-border" open={initial.momoEnabled || undefined}>
               <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-medium text-muted-foreground">
-                {vi ? "Cổng thanh toán khác (SePay, MoMo)" : "Other gateways (SePay, MoMo)"}
+                {vi ? "Cổng thanh toán khác (MoMo)" : "Other gateways (MoMo)"}
               </summary>
               <div className="space-y-4 border-t border-border p-4">
-                <Field id="branch-sepay-secret" label={vi ? "Khoá webhook SePay" : "SePay webhook key"}>
-                  <Input
-                    id="branch-sepay-secret"
-                    type="password"
-                    autoComplete="off"
-                    placeholder={secretSet.sepay ? keepHint : vi ? "Dán khoá của SePay" : "Paste the SePay key"}
-                    value={form.webhookSecret}
-                    onChange={(e) => set({ webhookSecret: e.target.value })}
-                  />
-                </Field>
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-sm font-medium">{vi ? "Thanh toán MoMo" : "MoMo payments"}</p>
                   <Switch

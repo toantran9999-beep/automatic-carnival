@@ -21,7 +21,7 @@ import {
   type MomoCredentials,
 } from "../lib/momo.js";
 import { logger } from "../lib/logger.js";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 const payments = new Hono<AppEnv>();
 const PAYMENT_REQUEST_TTL_MS = 60 * 60 * 1000;
@@ -165,18 +165,6 @@ const MIN_PREFIX_CODE_LEN = 10;
  */
 const BRIDGE_STALE_MINUTES = 15;
 
-function webhookTransactionId(body: any) {
-  return normalizeText(
-    body.id ||
-    body.transactionId ||
-    body.transaction_id ||
-    body.referenceCode ||
-    body.reference_code ||
-    body.gatewayTransactionId ||
-    body.gateway_transaction_id,
-  );
-}
-
 /**
  * Đọc số tiền VND từ một chuỗi do bên ngoài viết (JSON webhook hoặc chữ trong
  * thông báo đẩy của app ngân hàng).
@@ -205,24 +193,6 @@ export function parseVndAmount(raw: unknown): number {
   s = s.replace(/[.,]/g, "");
   const parsed = Number(s);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function webhookAmountCents(body: any) {
-  const raw = body.transferAmount ?? body.transfer_amount ?? body.amount ?? body.value ?? 0;
-  // Số JSON thuần (SePay gửi kiểu này) đi thẳng, khỏi qua bộ bóc chuỗi.
-  if (typeof raw === "number" && Number.isFinite(raw)) return Math.round(raw * 100);
-  return parseVndAmount(raw) * 100;
-}
-
-function webhookContent(body: any) {
-  return normalizeText(
-    body.content ||
-    body.description ||
-    body.transactionContent ||
-    body.transaction_content ||
-    body.referenceCode ||
-    body.reference_code,
-  );
 }
 
 /**
@@ -800,8 +770,8 @@ async function broadcastTransferPrint(args: {
  * Chốt đơn khi tiền đã thực sự vào: ghi payment, đóng đơn, đóng phiên bàn, nhả
  * bàn, trừ kho, tích điểm, rồi báo mọi máy.
  *
- * Dùng chung cho CẢ BA đường tiền vào (SePay webhook / MoMo IPN / đối soát định
- * kỳ). Đừng chép lại logic này ở đường thứ tư — ba đường lệch nhau là nguồn gốc
+ * Dùng chung cho MỌI đường tiền vào (thông báo đẩy ngân hàng / MoMo IPN / đối soát
+ * định kỳ). Đừng chép lại logic này cho đường mới — các đường lệch nhau là nguồn gốc
  * của cảnh "đơn chốt nhưng bàn không dọn".
  *
  * Trả `null` khi phiếu đã được người khác chốt mất — người gọi PHẢI coi đó là
@@ -1088,126 +1058,6 @@ async function settleMatchedRequest(request: any, args: {
   await logWebhookEvent({ ...base, matched: true, reason });
   return { matched: true, reason };
 }
-
-// Public SePay webhook. This must stay before auth middleware.
-payments.post("/webhooks/sepay", async (c) => {
-  // Giữ NGUYÊN chuỗi body thô để verify HMAC — SePay ký trên đúng byte đã gửi,
-  // JSON.stringify lại sẽ đổi thứ tự/khoảng trắng và chữ ký không bao giờ khớp.
-  const rawBody = await c.req.text();
-  let body: any = {};
-  try {
-    body = rawBody ? JSON.parse(rawBody) : {};
-  } catch {
-    body = {};
-  }
-  const providerTransactionId = webhookTransactionId(body);
-  const amount = webhookAmountCents(body);
-  const content = webhookContent(body);
-  // SePay tự bóc mã đơn ra trường `code` theo cấu hình tiền tố bên nó. Ưu tiên
-  // dùng nếu có, rồi mới tới các mã "TODA…" tìm được trong nội dung.
-  const codeCandidates = [normalizeText(body.code).toUpperCase(), ...extractPaymentCodes(content)].filter(Boolean);
-  const paymentCode = codeCandidates[0] || "";
-  const transferType = normalizeText(body.transferType || body.transfer_type).toLowerCase();
-
-  if (transferType && transferType !== "in") {
-    await logWebhookEvent({ provider: "sepay", providerTransactionId, amount, content, matched: false, reason: "ignored_transfer_type", payload: body });
-    return c.json({ success: true });
-  }
-
-  if (!paymentCode) {
-    await logWebhookEvent({ provider: "sepay", providerTransactionId, amount, content, matched: false, reason: "missing_payment_code", payload: body });
-    return c.json({ success: true });
-  }
-
-  const request = await findPaymentRequestByCodes(codeCandidates);
-
-  if (!request) {
-    await logWebhookEvent({ provider: "sepay", providerTransactionId, amount, content, matched: false, reason: "payment_request_not_found", payload: body });
-    return c.json({ success: true });
-  }
-
-  const [branch] = await db
-    .select()
-    .from(schema.branches)
-    .where(eq(schema.branches.id, request.branch_id))
-    .limit(1);
-  const sepay = paymentSettings(branch);
-  const expectedSecret = normalizeText(sepay.webhook_secret || sepay.webhookSecret || sepay.api_key || sepay.apiKey);
-
-  /**
-   * SePay cho chọn 4 kiểu xác thực; mình chấp nhận hai kiểu dùng được:
-   *
-   * - **API Key** → `Authorization: Apikey <khóa>`
-   *   ⚠️ Tiền tố là **"Apikey"**, KHÔNG phải "Bearer". Trước đây chỉ bóc "Bearer "
-   *   nên giá trị đem so là "Apikey abc..." → lệch → trả 401 cho MỌI giao dịch.
-   *   Khách chuyển tiền mà đơn treo mãi, và không có lỗi nào nổi lên.
-   * - **HMAC-SHA256** → `X-SePay-Signature: sha256=<hex>` + `X-SePay-Timestamp`,
-   *   ký trên chuỗi `{timestamp}.{body thô}`. Chắc hơn API Key vì chống sửa
-   *   nội dung giữa đường, nên thử trước.
-   */
-  const sigHeader = normalizeText(c.req.header("x-sepay-signature"));
-  const sigTimestamp = normalizeText(c.req.header("x-sepay-timestamp"));
-  let secretMatches = false;
-
-  if (expectedSecret && sigHeader && sigTimestamp) {
-    const expectedSig = createHmac("sha256", expectedSecret)
-      .update(`${sigTimestamp}.${rawBody}`)
-      .digest("hex");
-    const provided = sigHeader.replace(/^sha256=/i, "");
-    secretMatches =
-      provided.length === expectedSig.length &&
-      timingSafeEqual(Buffer.from(provided), Buffer.from(expectedSig));
-  } else if (expectedSecret) {
-    const providedSecret = normalizeText(
-      c.req.header("x-sepay-api-key") ||
-      c.req.header("x-api-key") ||
-      c.req.header("authorization")?.replace(/^(Apikey|Bearer)\s+/i, ""),
-    );
-    secretMatches = providedSecret === expectedSecret;
-  }
-
-  // Bắt buộc phải cấu hình secret. Nếu chưa cấu hình, từ chối để tránh webhook
-  // giả mạo báo "đã thanh toán" khi chi nhánh chưa đặt secret.
-  if (!expectedSecret) {
-    await logWebhookEvent({
-      provider: "sepay",
-      providerTransactionId,
-      paymentRequestId: request.id,
-      branchId: request.branch_id,
-      amount,
-      content,
-      matched: false,
-      reason: "webhook_secret_not_configured",
-      payload: body,
-    });
-    return c.json({ success: false, error: "webhook secret not configured" }, 401);
-  }
-
-  if (!secretMatches) {
-    await logWebhookEvent({
-      provider: "sepay",
-      providerTransactionId,
-      paymentRequestId: request.id,
-      branchId: request.branch_id,
-      amount,
-      content,
-      matched: false,
-      reason: "invalid_webhook_secret",
-      payload: body,
-    });
-    return c.json({ success: false, error: "invalid secret" }, 401);
-  }
-
-  await settleMatchedRequest(request, {
-    provider: "sepay",
-    providerTransactionId,
-    amountCents: amount,
-    content,
-    payload: body,
-  });
-
-  return c.json({ success: true });
-});
 
 /** Bỏ dấu tiếng Việt để bắt từ khoá không phụ thuộc máy gõ có dấu hay không. */
 function stripDiacritics(value: string) {

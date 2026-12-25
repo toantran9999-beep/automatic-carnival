@@ -3,7 +3,7 @@ import type { AppEnv } from "../types.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { tenantMiddleware } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/rbac.js";
-import { storeUpload, deleteUpload, normalizeImage } from "../lib/r2.js";
+import { storeUpload, normalizeImage } from "../lib/r2.js";
 import { t } from "../lib/i18n.js";
 
 const ALLOWED_TYPES = new Set([
@@ -84,47 +84,6 @@ uploads.post("/", async (c) => {
 
   const url = await storeUpload(key, normalized.bytes, normalized.contentType);
   return c.json({ success: true, data: { url, key } });
-});
-
-// DELETE /* — Delete image (key nằm sau /api/uploads/)
-uploads.delete("/*", async (c) => {
-  const tenant = c.get("tenant") as any;
-  const key = c.req.param("*") || "";
-
-  if (!key) {
-    return c.json(
-      {
-        success: false,
-        error: { code: "BAD_REQUEST", message: t(c, "file_key_required") },
-      },
-      400,
-    );
-  }
-
-  // Chống path traversal: cấm "..", ký tự "\\", đường dẫn tuyệt đối.
-  const normalized = key.replace(/\\/g, "/");
-  if (
-    normalized.includes("..") ||
-    normalized.startsWith("/") ||
-    /^[a-zA-Z]:/.test(normalized)
-  ) {
-    return c.json(
-      { success: false, error: { code: "BAD_REQUEST", message: t(c, "file_key_required") } },
-      400,
-    );
-  }
-
-  // Chỉ được xóa ảnh trong thư mục của chính tổ chức mình.
-  const prefix = `${tenant.organizationId}/`;
-  if (!normalized.startsWith(prefix)) {
-    return c.json(
-      { success: false, error: { code: "FORBIDDEN", message: t(c, "no_permission") } },
-      403,
-    );
-  }
-
-  await deleteUpload(normalized);
-  return c.json({ success: true, data: { deleted: normalized } });
 });
 
 export { uploads };

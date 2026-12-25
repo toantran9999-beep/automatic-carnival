@@ -40,15 +40,20 @@ flock -n 8 || { log "Đang có lượt deploy khác chạy — bỏ qua."; exit 
 # ---------- Telegram: bot nội bộ @todaadsbot → mọi admin đang hoạt động ----------
 notify() {
   [ "$DRY" = 1 ] && { echo "---- (dry-run) tin Telegram sẽ gửi:"; echo "$1"; echo "----"; return; }
-  local token ids id
+  local token ids id tra
   token=$(grep -E '^TELEGRAM_BOT_TOKEN=' /root/toda-agent/.env 2>/dev/null | cut -d= -f2- | tr -d '"\r')
   ids=$(docker exec toda_postgres psql -U toda_user -d toda_lich -tAc \
         "select telegram_id from nhan_su where active and vai_tro='admin' and telegram_id is not null" < /dev/null 2>/dev/null)
   if [ -z "$token" ] || [ -z "$ids" ]; then log "⚠️ Không gửi được Telegram (thiếu token hoặc chat admin)"; return; fi
   for id in $ids; do
-    curl -4 -s -m 15 "https://api.telegram.org/bot$token/sendMessage" \
-      --data-urlencode "chat_id=$id" --data-urlencode "text=$1" > /dev/null \
-      || log "⚠️ Gửi Telegram tới 1 admin thất bại"
+    # Telegram từ chối thì curl vẫn báo thành công → phải đọc câu trả lời, kẻo im lặng
+    # (24/12/2026: lên bản mới mà không ai nhận tin, log không có dấu vết).
+    tra=$(curl -4 -s -m 15 "https://api.telegram.org/bot$token/sendMessage" \
+      --data-urlencode "chat_id=$id" --data-urlencode "text=$1" 2>&1)
+    case "$tra" in
+      *'"ok":true'*) log "✅ Telegram: đã gửi tới admin …${id: -4}" ;;
+      *) log "⚠️ Telegram KHÔNG nhận (admin …${id: -4}): $(echo "$tra" | grep -oE '"description":"[^"]*"' || echo "không kết nối được")" ;;
+    esac
   done
 }
 

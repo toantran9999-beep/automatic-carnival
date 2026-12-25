@@ -20,8 +20,8 @@ function inkOn(hex: string): string {
   };
   const l = lum(hex);
   const vsWhite = 1.05 / (l + 0.05);
-  const vsInk = (l + 0.05) / (lum("#131a15") + 0.05);
-  return vsWhite >= vsInk ? "#ffffff" : "#131a15";
+  const vsInk = (l + 0.05) / (lum("#062a2c") + 0.05);
+  return vsWhite >= vsInk ? "#ffffff" : "#062a2c";
 }
 
 export function ThemeSwitcher() {
@@ -73,9 +73,11 @@ export function ThemeSwitcher() {
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             {vi ? "Màu nhấn" : "Accent"}
           </p>
-          <div className="grid grid-cols-5 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             {ACCENTS.map((a) => {
               const active = accent.toLowerCase() === a.hex.toLowerCase();
+              // Nền tối thì cổ vịt được thay bằng aqua (lib/accent-tokens.ts) — ô mẫu tô đúng màu sẽ thấy.
+              const shown = a.id === "covit" && theme === "dark" ? "#85ced1" : a.hex;
               return (
                 <button
                   key={a.id}
@@ -88,13 +90,13 @@ export function ThemeSwitcher() {
                     "relative h-11 rounded-lg border-2 transition-transform active:scale-95",
                     active ? "border-foreground" : "border-transparent",
                   )}
-                  style={{ backgroundColor: a.hex }}
+                  style={{ backgroundColor: shown }}
                 >
                   {active && (
                     // Dấu tích đặt trên chính màu đó: màu sáng (matcha, vàng) dùng tích mực.
                     <Check
                       className="absolute inset-0 m-auto h-4 w-4"
-                      style={{ color: inkOn(a.hex) }}
+                      style={{ color: inkOn(shown) }}
                     />
                   )}
                 </button>

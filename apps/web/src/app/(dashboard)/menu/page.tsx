@@ -117,7 +117,7 @@ export default function MenuPage() {
                 )}
               >
                 {t.label}
-                {t.n !== undefined && <span className="ml-1.5 text-xs font-medium tabular-nums opacity-70">{t.n}</span>}
+                {t.n !== undefined && <span className="ml-1.5 text-xs font-medium tabular-nums">{t.n}</span>}
               </button>
             ))}
           </div>

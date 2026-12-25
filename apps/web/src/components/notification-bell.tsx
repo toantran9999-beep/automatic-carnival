@@ -41,7 +41,7 @@ const notificationIcon: Record<Notification["type"], typeof Bell> = {
 };
 
 const notificationColor: Record<Notification["type"], string> = {
-  payment_paid: "text-emerald-600",
+  payment_paid: "text-emerald-600 dark:text-emerald-400",
   payment_underpaid: "text-destructive",
 };
 

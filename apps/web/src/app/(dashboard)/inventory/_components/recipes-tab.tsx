@@ -85,7 +85,7 @@ export function RecipesTab({
               )}
             >
               {c.label}
-              <span className="text-xs tabular-nums opacity-75">{count(c.key)}</span>
+              <span className="text-xs tabular-nums">{count(c.key)}</span>
             </button>
           ))}
         </div>

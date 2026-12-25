@@ -8,7 +8,7 @@
  *
  * - `--accent-runtime`: màu gốc, tô nền nút/điểm nhấn.
  * - `--accent-ink`: chữ đặt TRÊN nền màu nhấn (trắng hoặc mực).
- * - `--accent-text`: màu nhấn dùng làm CHỮ trên nền thẻ, ≥ 4,5:1.
+ * - `--accent-text`: màu nhấn dùng làm CHỮ, ≥ 4,5:1 trên thẻ và nền trang.
  * - `--accent-graphic`: màu nhấn dùng làm ĐỒ HOẠ (cột, đường), ≥ 3:1 trên thẻ và nền trang.
  *
  * ⚠️ Hàm này được nhúng NGUYÊN VĂN vào script đầu trang (`app/layout.tsx`,
@@ -18,9 +18,13 @@
  */
 export function applyAccentTokens(root: HTMLElement, accentHex: string, dark: boolean): void {
   var hexOk = /^#[0-9a-fA-F]{6}$/.test(accentHex || "");
-  var src = hexOk ? accentHex.toLowerCase() : "#1e6b3c";
+  var src = hexOk ? accentHex.toLowerCase() : "#07494c";
   // Terracotta cũ #b06b4e chữ trắng chỉ 4,2:1 → đã đổi sang #a56549 (4,6:1).
   if (src === "#b06b4e") src = "#a56549";
+  // Mặc định cũ (xanh đậm) và vàng (nay chỉ dành cho nút Tính tiền) → cổ vịt.
+  if (src === "#1e6b3c" || src === "#c79a2e") src = "#07494c";
+  // Cổ vịt chìm trên nền tối → dùng aqua cùng bộ.
+  if (src === "#07494c" && dark) src = "#85ced1";
 
   var rgb = function (h: string) {
     return [1, 3, 5].map(function (i) { return parseInt(h.slice(i, i + 2), 16); });
@@ -54,15 +58,18 @@ export function applyAccentTokens(root: HTMLElement, accentHex: string, dark: bo
 
   var a = rgb(src);
   var white = [255, 255, 255];
-  var ink = [19, 26, 21]; // #131a15, = --foreground nền sáng
-  var card = dark ? [21, 26, 23] : white; // --card
-  var page = dark ? [13, 17, 15] : [243, 245, 242]; // --background
+  var ink = [6, 42, 44]; // #062a2c
+  var card = dark ? [12, 60, 63] : white; // --card
+  var page = dark ? [6, 42, 44] : [240, 238, 233]; // --background
   var to = dark ? white : [0, 0, 0];
 
   var s = root.style;
   s.setProperty("--accent-runtime", src);
-  s.setProperty("--accent-ink", ratio(a, white) >= ratio(a, ink) ? "#ffffff" : "#131a15");
-  s.setProperty("--accent-text", toHex(toward(a, to, function (c) { return ratio(c, card) >= 4.5; })));
+  s.setProperty("--accent-ink", ratio(a, white) >= ratio(a, ink) ? "#ffffff" : "#062a2c");
+  s.setProperty(
+    "--accent-text",
+    toHex(toward(a, to, function (c) { return ratio(c, card) >= 4.5 && ratio(c, page) >= 4.5; })),
+  );
   s.setProperty(
     "--accent-graphic",
     toHex(toward(a, to, function (c) { return ratio(c, card) >= 3 && ratio(c, page) >= 3; })),

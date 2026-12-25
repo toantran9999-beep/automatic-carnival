@@ -10,74 +10,90 @@
    Đã sống nhiều tháng với lỗi này trước khi phát hiện (2026-07-27). */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* TODA POS design tokens (Đợt 1, 12/2026): nền trắng/xanh lá theo mẫu bản 2.
+/* TODA POS design tokens — bộ nhận diện 22/12/2026: nền Cloud Dancer, chữ và màu nhấn
+   xanh cổ vịt (nền tối: aqua), vàng Đông Dương CHỈ cho nút Tính tiền (`--cta`).
    Màu nhấn đổi lúc chạy: `lib/accent-tokens.ts` tính `--accent-runtime`, `--accent-ink`
    (chữ trên nút), `--accent-text` (chữ nhấn ≥ 4,5:1), `--accent-graphic` (biểu đồ ≥ 3:1).
-   Giá trị dưới đây chỉ là dự phòng khi script đầu trang chưa chạy (xanh đậm, nền sáng).
+   Giá trị dưới đây chỉ là dự phòng khi script đầu trang chưa chạy (cổ vịt, nền sáng).
    ⚠️ Đổi --card / --background thì sửa cả màu nền trong lib/accent-tokens.ts. */
 :root {
-  --accent-runtime: #1e6b3c;
+  --accent-runtime: #07494c;
   --accent-ink: #ffffff;
-  --accent-text: #1e6b3c;
-  --accent-graphic: #1e6b3c;
-  --background: #f3f5f2;
-  --foreground: #131a15;
+  --accent-text: #07494c;
+  --accent-graphic: #07494c;
+  --background: #f0eee9;
+  --foreground: #07494c;
   --card: #ffffff;
-  --card-foreground: #131a15;
+  --card-foreground: #07494c;
   --popover: #ffffff;
-  --popover-foreground: #131a15;
+  --popover-foreground: #07494c;
   --primary: var(--accent-runtime);
   --primary-foreground: var(--accent-ink);
-  --secondary: #eff2ee;
-  --secondary-foreground: #131a15;
-  --muted: #eff2ee;
-  --muted-foreground: #525d56;
-  --accent: #e6eae5;
-  --accent-foreground: #131a15;
+  --secondary: #e9edea;
+  --secondary-foreground: #07494c;
+  --muted: #e9edea;
+  --muted-foreground: #3c6568;
+  --accent: #e0e8e5;
+  --accent-foreground: #07494c;
   --destructive: #b8401a;
   --destructive-foreground: #ffffff;
-  --border: #dfe4de;
-  --input: #dfe4de;
+  --border: #d9e0dd;
+  --input: #d9e0dd;
   --ring: var(--accent-runtime);
   --radius: 0.875rem;
   --sidebar: #ffffff;
-  --sidebar-foreground: #131a15;
+  --sidebar-foreground: #07494c;
   --sidebar-primary: var(--accent-runtime);
   --sidebar-primary-foreground: var(--accent-ink);
-  --sidebar-accent: #eff2ee;
-  --sidebar-accent-foreground: #131a15;
-  --sidebar-border: #dfe4de;
+  --sidebar-accent: #e9edea;
+  --sidebar-accent-foreground: #07494c;
+  --sidebar-border: #d9e0dd;
   --sidebar-ring: var(--accent-runtime);
+  --cta: #e0a62e;
+  --cta-hover: #e8b548;
+  --cta-foreground: #07494c;
+  --pay-transfer: #2563eb;
+  --pay-card: #d97706;
+  --pay-momo: #db2777;
+  --pay-other: #64748b;
+  /* Nền lót nút tiền chỉ có viền (viền vàng trên trắng 2,2:1, một mình thì mờ). Màu đặc,
+     không dùng `bg-cta/15`: WebView cũ không hiểu color-mix sẽ tô đặc vàng. */
+  --cta-soft: #fcf3df;
 }
 
 .dark {
-  --background: #0d110f;
-  --foreground: #eaefeb;
-  --card: #151a17;
-  --card-foreground: #eaefeb;
-  --popover: #151a17;
-  --popover-foreground: #eaefeb;
+  --background: #062a2c;
+  --foreground: #f0eee9;
+  --card: #0c3c3f;
+  --card-foreground: #f0eee9;
+  --popover: #0c3c3f;
+  --popover-foreground: #f0eee9;
   --primary: var(--accent-runtime);
   --primary-foreground: var(--accent-ink);
-  --secondary: #1b211e;
-  --secondary-foreground: #eaefeb;
-  --muted: #1b211e;
-  --muted-foreground: #a2ada6;
-  --accent: #232a26;
-  --accent-foreground: #eaefeb;
-  --destructive: #ff8a5c;
-  --destructive-foreground: #131a15;
-  --border: #28302b;
-  --input: #28302b;
+  --secondary: #134a4d;
+  --secondary-foreground: #f0eee9;
+  --muted: #134a4d;
+  --muted-foreground: #b4d3d4;
+  --accent: #1a5558;
+  --accent-foreground: #f0eee9;
+  --destructive: #ffa08f;
+  --destructive-foreground: #3a0d07;
+  --border: #215457;
+  --input: #215457;
   --ring: var(--accent-runtime);
-  --sidebar: #111613;
-  --sidebar-foreground: #eaefeb;
+  --sidebar: #093336;
+  --sidebar-foreground: #f0eee9;
   --sidebar-primary: var(--accent-runtime);
   --sidebar-primary-foreground: var(--accent-ink);
-  --sidebar-accent: #1b211e;
-  --sidebar-accent-foreground: #eaefeb;
-  --sidebar-border: #28302b;
+  --sidebar-accent: #134a4d;
+  --sidebar-accent-foreground: #f0eee9;
+  --sidebar-border: #215457;
   --sidebar-ring: var(--accent-runtime);
+  --pay-transfer: #8fb4ff;
+  --pay-card: #f2a65a;
+  --pay-momo: #f58abf;
+  --pay-other: #b9c6cc;
+  --cta-soft: #2c4c3c;
 }
 
 /* Logo quán (component `brand-logo`): dùng file logo gốc làm MẶT NẠ rồi tô bằng
@@ -119,6 +135,10 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-cta: var(--cta);
+  --color-cta-hover: var(--cta-hover);
+  --color-cta-foreground: var(--cta-foreground);
+  --color-cta-soft: var(--cta-soft);
   --color-accent-text: var(--accent-text);
   --color-accent-graphic: var(--accent-graphic);
   --color-sidebar: var(--sidebar);

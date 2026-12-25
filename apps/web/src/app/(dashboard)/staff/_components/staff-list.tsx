@@ -124,7 +124,7 @@ export function StaffList({
                 )}
               >
                 {k === "active" ? (vi ? "Đang dùng" : "Active") : vi ? "Đã khoá" : "Disabled"}
-                <span className={cn("text-xs tabular-nums", active ? "opacity-80" : "text-muted-foreground")}>{n}</span>
+                <span className={cn("text-xs tabular-nums", !active && "text-muted-foreground")}>{n}</span>
               </button>
             );
           })}

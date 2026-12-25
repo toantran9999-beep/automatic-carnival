@@ -109,7 +109,7 @@ export function PaymentDialog({
 
         {result ? (
           <div className="flex flex-col items-center gap-4 py-6">
-            <CheckCircle className="h-12 w-12 text-green-500" />
+            <CheckCircle className="h-12 w-12 text-emerald-600 dark:text-emerald-400" />
             <h3 className="text-lg font-semibold">{t("payments.paymentSuccess")}</h3>
             <p className="text-sm text-muted-foreground text-center">
               {result.fully_paid
@@ -227,7 +227,7 @@ export function PaymentDialog({
 
               {/* Cash change calculator */}
               {showChange && (
-                <p className="text-sm font-medium text-green-600">
+                <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400">
                   {lang === "vi" ? "Tiền thối" : "Change"}: {formatCurrency(changeAmount)}
                 </p>
               )}

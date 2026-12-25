@@ -92,21 +92,21 @@ function HistoryDialogInner({ table, onClose }: HistoryDialogProps) {
               <div className="grid grid-cols-3 gap-3">
                 <Card>
                   <CardContent className="p-3 text-center">
-                    <DollarSign className="h-4 w-4 mx-auto mb-1 text-green-600" />
+                    <DollarSign className="h-4 w-4 mx-auto mb-1 text-emerald-600 dark:text-emerald-400" />
                     <p className="text-lg font-bold">{formatCurrency(historyData.summary.total_revenue)}</p>
                     <p className="text-xs text-muted-foreground">{t("reports.revenue")}</p>
                   </CardContent>
                 </Card>
                 <Card>
                   <CardContent className="p-3 text-center">
-                    <ShoppingCart className="h-4 w-4 mx-auto mb-1 text-blue-600" />
+                    <ShoppingCart className="h-4 w-4 mx-auto mb-1 text-sky-600 dark:text-sky-400" />
                     <p className="text-lg font-bold">{historyData.summary.total_orders}</p>
                     <p className="text-xs text-muted-foreground">{t("nav.orders")}</p>
                   </CardContent>
                 </Card>
                 <Card>
                   <CardContent className="p-3 text-center">
-                    <Clock className="h-4 w-4 mx-auto mb-1 text-orange-600" />
+                    <Clock className="h-4 w-4 mx-auto mb-1 text-amber-600 dark:text-amber-400" />
                     <p className="text-lg font-bold">{historyData.summary.avg_duration_minutes} min</p>
                     <p className="text-xs text-muted-foreground">
                       {lang === "vi" ? "Thời gian trung bình" : "Avg duration"}

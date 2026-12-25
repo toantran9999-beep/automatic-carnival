@@ -6,11 +6,11 @@ import { useTranslation } from "@/stores/lang-store";
 /** Màu cố định THEO PHƯƠNG THỨC (không theo thứ tự) — trang nào, hôm nào cũng một màu. */
 const METHOD_COLOR: Record<string, string> = {
   cash: "var(--accent-graphic)",
-  transfer: "#2563eb",
-  card: "#d97706",
-  momo: "#db2777",
+  transfer: "var(--pay-transfer)",
+  card: "var(--pay-card)",
+  momo: "var(--pay-momo)",
 };
-const OTHER_COLOR = "#64748b";
+const OTHER_COLOR = "var(--pay-other)";
 
 export function methodColor(method: string): string {
   return METHOD_COLOR[method] ?? OTHER_COLOR;

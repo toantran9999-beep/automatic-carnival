@@ -48,7 +48,7 @@ export function BottomNav({
               aria-current={active ? "page" : undefined}
               className={cn(
                 "relative flex min-w-0 flex-col items-center justify-center gap-1 px-1 transition-colors",
-                active ? "text-accent-text" : "text-foreground/65 hover:text-foreground active:text-foreground",
+                active ? "text-accent-text" : "text-muted-foreground hover:text-foreground active:text-foreground",
               )}
             >
               {active && <span className="absolute inset-x-3 top-0 h-0.5 rounded-b-full bg-primary" />}

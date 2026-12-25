@@ -156,6 +156,15 @@ Chỉ dùng **token**: `bg-card`, `text-muted-foreground`, `border-border`, `bg-
 Không màu cứng kiểu `bg-slate-800`. Đổi màu nhấn thì sửa `--accent-runtime`
 (globals.css) hoặc `ACCENTS` (theme-store).
 
+**Vàng là tính tiền.** `variant="cta"` / `bg-cta text-cta-foreground` chỉ dùng cho nút
+Tính tiền, để thu ngân nhìn vàng là biết nút tiền. Việc khác dùng `bg-primary`.
+
+- Không đặt chữ trắng trên vàng, không dùng chữ vàng trên nền sáng (không đủ tương phản).
+- Không viết `bg-cta/90` hay `bg-cta/15`: cần nền vàng nhạt thì dùng `bg-cta-soft`
+  (WebView cũ không hiểu `color-mix`, sẽ tô vàng đặc).
+- Chữ phụ dùng `text-muted-foreground`; đừng làm mờ bằng `opacity-70` hay
+  `text-foreground/65`, trên nền Cloud Dancer sẽ tụt dưới 4,5:1.
+
 ### Chữ đa ngôn ngữ
 
 Chỉ dùng `t("khóa")`. **Không viết `lang === "vi" ? … : …`** trong giao diện.

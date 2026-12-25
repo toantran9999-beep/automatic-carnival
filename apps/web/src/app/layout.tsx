@@ -48,8 +48,8 @@ export default function RootLayout({
       <head>
         <script
           dangerouslySetInnerHTML={{
-            // Mặc định 'light' + '#1e6b3c' phải khớp stores/theme-store.ts.
-            __html: `(function(){var e=document.documentElement;try{var t=localStorage.getItem('toda_theme')||'light';var a=localStorage.getItem('toda_accent')||'#1e6b3c';e.classList.add(t);(${applyAccentTokens.toString()})(e,a,t==='dark');var m=navigator.userAgent.match(/Chrome\\/(\\d+)/);if(m&&+m[1]<100){e.classList.add('legacy-webview');}}catch(x){e.classList.add('light');}})();`,
+            // Mặc định 'light' + '#07494c' phải khớp stores/theme-store.ts.
+            __html: `(function(){var e=document.documentElement;try{var t=localStorage.getItem('toda_theme')||'light';var a=localStorage.getItem('toda_accent')||'#07494c';e.classList.add(t);(${applyAccentTokens.toString()})(e,a,t==='dark');var m=navigator.userAgent.match(/Chrome\\/(\\d+)/);if(m&&+m[1]<100){e.classList.add('legacy-webview');}}catch(x){e.classList.add('light');}})();`,
           }}
         />
       </head>

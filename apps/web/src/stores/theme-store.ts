@@ -6,9 +6,9 @@ import { applyAccentTokens } from "@/lib/accent-tokens";
 export type ThemeMode = "dark" | "light";
 
 export const ACCENTS: { id: string; label: string; hex: string }[] = [
-  { id: "xanhdam", label: "Xanh đậm", hex: "#1e6b3c" },
+  { id: "covit", label: "Xanh cổ vịt (TODA)", hex: "#07494c" },
   { id: "matcha", label: "Xanh matcha", hex: "#7aa653" },
-  { id: "indochine", label: "Vàng Đông Dương", hex: "#c79a2e" },
+  // Không có vàng: vàng chỉ dành cho nút Tính tiền (`--cta`), nút Gửi mà cũng vàng thì bấm lộn.
   // #b06b4e cũ: chữ trắng chỉ 4,2:1. Máy đã lưu màu cũ được đổi tự động (xem readInitial).
   { id: "terracotta", label: "Terracotta gạch", hex: "#a56549" },
   { id: "jade", label: "Xanh ngọc", hex: "#5a9d8c" },
@@ -18,7 +18,7 @@ const THEME_KEY = "toda_theme";
 const ACCENT_KEY = "toda_accent";
 // ⚠️ Mặc định chỉ áp cho máy CHƯA TỪNG chọn. Phải khớp script đầu trang (app/layout.tsx).
 const DEFAULT_THEME: ThemeMode = "light";
-const DEFAULT_ACCENT = "#1e6b3c";
+const DEFAULT_ACCENT = "#07494c";
 
 /** Nền sáng/tối đổi thì màu chữ nhấn cũng phải tính lại, nên luôn áp cả hai. */
 function apply(theme: ThemeMode, accent: string) {
@@ -37,6 +37,10 @@ function readInitial(): { theme: ThemeMode; accent: string } {
   let accent = localStorage.getItem(ACCENT_KEY) || DEFAULT_ACCENT;
   if (accent.toLowerCase() === "#b06b4e") {
     accent = "#a56549";
+    localStorage.setItem(ACCENT_KEY, accent);
+  }
+  if (["#1e6b3c", "#c79a2e"].includes(accent.toLowerCase())) {
+    accent = DEFAULT_ACCENT;
     localStorage.setItem(ACCENT_KEY, accent);
   }
   return { theme, accent };

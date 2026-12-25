@@ -409,7 +409,7 @@ export function ItemsTab({
                   status === o.key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {o.label} <span className="tabular-nums opacity-70">{o.n}</span>
+                {o.label} <span className="tabular-nums">{o.n}</span>
               </button>
             ))}
           </div>
@@ -435,7 +435,7 @@ export function ItemsTab({
               >
                 {c.name}
                 {n !== undefined && (
-                  <span className={cn("tabular-nums text-xs", active ? "opacity-80" : "text-muted-foreground")}>{n}</span>
+                  <span className={cn("tabular-nums text-xs", !active && "text-muted-foreground")}>{n}</span>
                 )}
               </button>
             );

@@ -240,7 +240,7 @@ export default function FloorSettingsPage() {
                   className="h-9 gap-1.5 px-4 text-sm font-semibold"
                 >
                   {zone.name}
-                  <span className="text-xs font-medium tabular-nums opacity-70">{zone.total}</span>
+                  <span className="text-xs font-medium tabular-nums">{zone.total}</span>
                 </TabsTrigger>
               ))}
             </TabsList>

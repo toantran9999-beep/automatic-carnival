@@ -108,7 +108,7 @@
 - **PWA** cài được (manifest + SW cache shell, KHÔNG cache `/api/`). **iOS safe-area**: header/nav/drawer chừa `env(safe-area-inset-*)`.
 - **POS mobile** (giỏ dạng sheet) + **tối ưu màn ngang** (bỏ tiêu đề thừa, danh mục cuộn ngang, nhiều cột, ảnh thấp). Lọc danh mục client-side + badge đếm + placeholder thương hiệu.
 - **Báo cáo đa chi nhánh** (`?allBranches=true`, breakdown theo chi nhánh) cho org_admin/super_admin.
-- **Theme** Sáng/Tối + 4 màu nhấn (matcha/vàng Đông Dương/terracotta/xanh ngọc) — `theme-store` + `--accent-runtime`. Logo quán `brand-logo` (tự đổi màu theo nền nên hợp với mọi màu nhấn), đồng hồ realtime.
+- **Theme** Sáng/Tối, bộ màu nhận diện TODA (22/12/2026, vào POS 25/12/2026): nền Cloud Dancer `#F0EEE9`, chữ và màu nhấn mặc định **xanh cổ vịt `#07494C`** (nền tối tự đổi sang aqua `#85CED1`), còn chọn được matcha/terracotta/xanh ngọc — `theme-store` + `--accent-runtime` + `lib/accent-tokens.ts`. Máy đã lưu xanh đậm `#1e6b3c` hoặc vàng `#c79a2e` tự về cổ vịt. Token **`cta`** (vàng Đông Dương `#E0A62E`, chữ cổ vịt) **chỉ dành cho nút Tính tiền**; màu phương thức thanh toán ở `--pay-*`; bàn đặt trước màu tím để không lẫn với nút vàng. Logo quán `brand-logo` (tự đổi màu theo nền nên hợp với mọi màu nhấn), đồng hồ realtime.
 - **Bàn ăn rework**: bàn có đơn → **Thanh toán** (mở hộp thoại ngay tại màn Bàn ăn, từ 26/11/2026) hoặc **Hủy bàn** (`PATCH /api/tables/sessions/:id/void` — hủy đơn chưa-TT + free bàn + log). Khu **"Mang về"** thẻ động (`GET/PATCH /api/tables/takeaway`). Ẩn QR khách. **Phân quyền cấu trúc bàn** (thêm/sửa/xóa) chỉ admin/quản lý (`canManageTables`).
 - **Codex**: gộp/tách/chuyển bàn (`table_session_events`) + **tạo ảnh AI** cho món (`routes/ai-images.ts`, fal.ai/OpenAI, lưu volume `/uploads`).
 - **Đơn vị tính (ĐVT)** cho từng món (ô ở product-dialog → in trên phiếu).
@@ -201,7 +201,7 @@ grep -c -- '--tw-translate-x:0' "$f"   # phải >= 1 (default đã đổ xuống
 - **seed.ts TRUNCATE** sạch DB — chỉ cho DB trống. Backup `pg_dump` trước khi đụng DB (`/root/menu-backups`, `/root/db-backup-*`).
 - **Phân quyền**: server ở `packages/config/src/index.ts` (`PERMISSIONS`); ẩn nav ở `(dashboard)/layout.tsx` (`allowedPaths`). Sửa 1 vai trò nhớ sửa cả 2 nơi.
 - **Upload**: `lib/r2.ts` `storeUpload`/`deleteUpload`. Volume `uploadsdata` mount api(rw)/web(ro)/caddy(ro `/srv/uploads`).
-- **Theme**: đổi accent → sửa `--accent-runtime` (globals.css) hoặc `ACCENTS` (theme-store).
+- **Theme**: đổi accent mặc định → sửa **cùng lúc 4 chỗ**: `--accent-runtime` (globals.css), `DEFAULT_ACCENT`/`ACCENTS` (theme-store), giá trị dự phòng trong `lib/accent-tokens.ts` và script đầu trang ở `app/layout.tsx`. Lệch là chớp màu khi mở trang. Đổi nền `--card`/`--background` thì sửa cả `card`/`page` trong `accent-tokens.ts`.
 - **CRLF**: `.gitattributes` ép LF; local đặt `git config core.autocrlf false`.
 - **Thêm package workspace mới** (packages/xxx): nhớ copy `package.json` vào cả `Dockerfile.web` và `Dockerfile.api` (xem mục 7).
 

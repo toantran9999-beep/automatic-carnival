@@ -224,10 +224,10 @@ export function CloseShiftDialog({
             <div
               className={`rounded-lg border p-3 text-center font-semibold ${
                 diff === 0
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20"
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-300"
                   : diff > 0
-                    ? "border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950/20"
-                    : "border-red-300 bg-red-50 text-red-700 dark:bg-red-950/20"
+                    ? "border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950/20 dark:text-amber-300"
+                    : "border-red-300 bg-red-50 text-red-700 dark:bg-red-950/20 dark:text-red-300"
               }`}
             >
               {diff === 0
@@ -452,7 +452,7 @@ export function ShiftClosedBlocker({ canManage }: { canManage: boolean }) {
           {vi ? "Mở ca" : "Open shift"}
         </Button>
       ) : (
-        <p className="text-sm font-medium text-amber-600">
+        <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
           {vi ? "Liên hệ thu ngân/quản lý để mở ca." : "Ask a cashier/manager to open the shift."}
         </p>
       )}

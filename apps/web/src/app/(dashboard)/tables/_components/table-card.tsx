@@ -94,13 +94,13 @@ export function tableToneLabel(
  * Trạng thái đọc được bằng 3 đường cùng lúc — kiểu viền, vạch màu bên trái và
  * NHÃN CHỮ — để người mù màu hay màn quầy bị chói vẫn phân biệt được:
  *   trống = viền đứt, không nền · có khách = viền liền + vạch màu nhấn ·
- *   CHƯA IN = viền + vạch đỏ.
+ *   CHƯA IN = viền + vạch đỏ · đặt trước = tím (vàng cam lẫn với nút Tính tiền).
  */
 export const CARD_TONE: Record<Tone, { card: string; bar?: string }> = {
   free: { card: "border-dashed border-border bg-transparent" },
   busy: { card: "border-primary/45 bg-primary/[0.07]", bar: "bg-primary" },
   alert: { card: "border-destructive/60 bg-destructive/[0.07]", bar: "bg-destructive" },
-  reserved: { card: "border-amber-500/50 bg-amber-500/[0.08]", bar: "bg-amber-500" },
+  reserved: { card: "border-violet-500/50 bg-violet-500/[0.08]", bar: "bg-violet-500" },
   off: { card: "border-border bg-muted/50" },
 };
 
@@ -108,7 +108,7 @@ export const PILL_TONE: Record<Tone, string> = {
   free: "bg-muted text-muted-foreground",
   busy: "bg-primary/15 text-accent-text",
   alert: "bg-destructive text-destructive-foreground",
-  reserved: "bg-amber-500/20 text-amber-900 dark:text-amber-200",
+  reserved: "bg-violet-500/20 text-violet-900 dark:text-violet-200",
   off: "bg-muted text-muted-foreground",
 };
 
@@ -257,7 +257,7 @@ export function TableCard({
             // ⚠️ Bọc 2 lớp: `hidden` và `line-clamp-2` cùng đặt `display`, để chung
             // một thẻ thì lớp nào thắng là tuỳ thứ tự CSS sinh ra.
             <div className="hidden sm:block">
-              <p className="text-xs leading-relaxed text-foreground/70 line-clamp-2">{session.itemSummary}</p>
+              <p className="text-xs leading-relaxed text-foreground/85 line-clamp-2">{session.itemSummary}</p>
             </div>
           )}
         </div>
@@ -279,7 +279,7 @@ export function TableCard({
               type="button"
               onClick={() => onPay?.(table)}
               disabled={paying}
-              className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-70"
+              className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-cta px-3 text-sm font-bold text-cta-foreground transition-colors hover:bg-cta-hover disabled:opacity-70"
             >
               {paying && <Loader2 className="h-4 w-4 animate-spin" />}
               {vi ? "Tính tiền" : "Take payment"}

@@ -369,7 +369,7 @@ export function CartSidebar({
           />
           <div className="grid grid-cols-3 gap-2">
             <SmallButton
-              className="col-span-2 border-2 border-emerald-600 font-bold text-emerald-700 dark:border-emerald-500 dark:text-emerald-400"
+              className="col-span-2 border-2 border-cta bg-cta-soft font-bold text-foreground"
               icon={<Banknote className="h-5 w-5" />}
               label={vi ? "Tính tiền ngay" : "Pay now"}
               loading={pendingAction === "pay"}
@@ -446,7 +446,7 @@ function BigButton({
         "flex h-16 w-full items-center justify-center gap-3 rounded-xl px-4 shadow-md transition-transform duration-75 active:scale-[0.98] disabled:opacity-50 disabled:shadow-none",
         tone === "send"
           ? "bg-primary text-primary-foreground active:bg-primary/85"
-          : "bg-emerald-600 text-white active:bg-emerald-700",
+          : "bg-cta text-cta-foreground active:bg-cta-hover",
       )}
     >
       {loading ? (

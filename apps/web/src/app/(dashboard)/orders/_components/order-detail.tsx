@@ -133,7 +133,7 @@ export function OrderDetailBody({
                     {vi ? "Thêm món" : "Add items"}
                   </Link>
                 )}
-                <Button className="w-full" onClick={() => actions.onCharge(order.id)}>
+                <Button variant="cta" className="w-full" onClick={() => actions.onCharge(order.id)}>
                   <Banknote className="h-4 w-4" />
                   {vi ? "Tính tiền" : "Take payment"}
                 </Button>

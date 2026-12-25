@@ -458,7 +458,7 @@ export default function TablesPage() {
                 {lang === "vi" ? "Mang về" : "Takeaway"}
                 {/* Số đơn hiện ngay trên nhãn để đứng ở khu nào cũng biết còn đơn chưa thu tiền */}
                 {takeawayList.length > 0 && (
-                  <span className="rounded-full bg-primary/15 px-1.5 text-xs font-bold tabular-nums text-accent-text">
+                  <span className="rounded-full bg-primary/15 px-1.5 text-xs font-bold tabular-nums text-foreground">
                     {takeawayList.length}
                   </span>
                 )}
@@ -475,7 +475,7 @@ export default function TablesPage() {
                 >
                   {zone.name}
                   {/* Số bàn TRỐNG/tổng của khu — nhìn là biết nên xếp khách vào đâu */}
-                  <span className="text-xs font-medium tabular-nums opacity-70">
+                  <span className="text-xs font-medium tabular-nums">
                     {zone.free}/{zone.total}
                   </span>
                 </TabsTrigger>
@@ -518,7 +518,7 @@ export default function TablesPage() {
                 >
                   {key === "unprinted" && <Printer className="h-4 w-4" />}
                   {label}
-                  <span className="tabular-nums opacity-80">{filterCounts[key]}</span>
+                  <span className="tabular-nums">{filterCounts[key]}</span>
                 </button>
               );
             })}
@@ -588,7 +588,7 @@ export default function TablesPage() {
                         {o.customer_name || (lang === "vi" ? "Khách lẻ" : "Walk-in")}
                       </p>
                       {o.itemSummary && (
-                        <p className="text-xs leading-relaxed text-foreground/70 line-clamp-2">{o.itemSummary}</p>
+                        <p className="text-xs leading-relaxed text-foreground/85 line-clamp-2">{o.itemSummary}</p>
                       )}
                       <div className="mt-auto space-y-2">
                         <p className="text-lg font-extrabold leading-tight tabular-nums sm:text-xl">{formatCurrency(o.total)}</p>
@@ -612,7 +612,7 @@ export default function TablesPage() {
                                 perfStart("mo-thanh-toan");
                                 setTakeawayPay(o);
                               }}
-                              className="h-11 flex-1 basis-[6.5rem] rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90"
+                              className="h-11 flex-1 basis-[6.5rem] rounded-xl bg-cta px-3 text-sm font-bold text-cta-foreground transition-colors hover:bg-cta-hover"
                             >
                               {lang === "vi" ? "Tính tiền" : "Take payment"}
                             </button>

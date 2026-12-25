@@ -606,7 +606,7 @@ export function PosPaymentDialog({
                   chỉ hiện thêm dòng này khi hai số khác nhau, để thu ngân đọc
                   đúng cái khách phải trả chứ không đọc cái trên đầu màn hình. */}
               {!isCancelled && transferRequest.amount !== totalAmount && (
-                <p className="rounded-md bg-amber-500/10 px-2 py-1.5 text-xs font-semibold text-amber-700">
+                <p className="rounded-md bg-amber-500/10 px-2 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
                   Phiếu đã in ghi <b>{formatCurrency(transferRequest.amount)}</b> — đây mới là số
                   khách phải chuyển.
                 </p>
@@ -709,6 +709,7 @@ export function PosPaymentDialog({
             // Tiền mặt thiếu / trống / vượt trần → khoá CẢ HAI nút (lý do ghi dưới ô).
             <div className="grid grid-cols-2 gap-2">
               <Button
+                variant="cta"
                 onClick={() => handlePaymentSubmit(false)}
                 disabled={payBlocked}
                 className="h-16 w-full whitespace-normal rounded-xl px-2 text-base font-bold leading-tight"
@@ -725,7 +726,7 @@ export function PosPaymentDialog({
                 variant="outline"
                 onClick={() => handlePaymentSubmit(true)}
                 disabled={payBlocked}
-                className="h-16 w-full whitespace-normal rounded-xl px-2 text-base font-bold leading-tight border-2 border-primary text-accent-text"
+                className="h-16 w-full whitespace-normal rounded-xl px-2 text-base font-bold leading-tight border-2 border-cta bg-cta-soft text-foreground hover:bg-cta-soft"
               >
                 <Printer className="h-5 w-5 shrink-0" />
                 {lang === "vi" ? "Tính tiền & IN" : "Pay & print"}

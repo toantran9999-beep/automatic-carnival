@@ -9,6 +9,8 @@ const buttonVariants = cva(
       variant: {
         default:
           "bg-primary text-primary-foreground shadow hover:bg-primary/90",
+        // Nút Tính tiền. Đừng viết `bg-cta/90`: vàng tối đi là chữ tụt dưới 4,5:1.
+        cta: "bg-cta text-cta-foreground shadow hover:bg-cta-hover",
         destructive:
           "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
         outline:

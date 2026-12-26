@@ -27,6 +27,23 @@ const SPEECH_ALIASES: Array<[RegExp, string]> = [
   [/(\d)\s*g\b/gi, "$1 gam"],
 ];
 
+/**
+ * Tùy chọn chỉ có MỘT tiếng thì đọc kèm một chữ dẫn, kẻo giọng đọc nuốt mất.
+ *
+ * ⚠️ 26/12/2026: bộ đọc tự đoán thời lượng cả câu (~2 giây/phiếu) nên tiếng ngắn bị
+ * ép mất. Nghe lại file thật của quầy: "Không đường, Mix" ra "không đường", "Nhẹ, Mix"
+ * ra "mix" → pha sai món. So khớp NGUYÊN tên tùy chọn, không đụng tên món
+ * ("Cà phê đá (nhẹ)") hay ghi chú. Đừng phiên âm "mích": nghe thành "hạt mít".
+ */
+const MODIFIER_SPEECH: Record<string, string> = {
+  mix: "hạt Mix",
+  "nhẹ": "pha nhẹ",
+};
+
+function speakModifier(name: string): string {
+  return MODIFIER_SPEECH[name.trim().toLowerCase()] ?? name;
+}
+
 const DON_VI = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
 
 /** Đọc số 0–999 thành chữ. Đủ cho số phiếu, số bàn và số lượng ly. */
@@ -138,7 +155,7 @@ export function buildOrderSpeech(p: SpeechOrderLike, mode: SpeechMode): string |
 
   const items = (p.items ?? []).map((i) => {
     const sl = docSo(i.quantity ?? 1);
-    const mods = (i.modifiers ?? []).filter(Boolean).join(", ");
+    const mods = (i.modifiers ?? []).filter(Boolean).map(speakModifier).join(", ");
     const notes = (i.notes ?? "").trim();
     return [`${sl} ${i.name}`, mods, notes].filter(Boolean).join(", ");
   });

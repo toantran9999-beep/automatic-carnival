@@ -1,0 +1,84 @@
+# Bộ so sánh máy chủ cũ / mới. Chạy bằng `bash scripts/so-sanh/chay.sh`, đừng gọi thẳng.
+#
+# ⚠️ Mạng `internal: true` là CỐ Ý: bên trong không ra được internet, nên dù dữ liệu
+# thật có lọt khoá MoMo hay địa chỉ máy chủ quán thì cũng không gọi tới được.
+name: pos-so-sanh
+
+x-api: &api
+  image: pos-so-sanh-nen
+  working_dir: /app
+  command: ["bun", "run", "apps/api/src/index.ts"]
+  networks: [kin]
+  depends_on:
+    postgres: { condition: service_healthy }
+
+x-api-env: &api-env
+  API_PORT: "3001"
+  JWT_SECRET: so-sanh-access
+  JWT_REFRESH_SECRET: so-sanh-refresh
+  LOG_LEVEL: warn
+  LOCAL_UPLOAD_DIR: /tmp/uploads
+  PUBLIC_UPLOAD_URL: /uploads
+  PUBLIC_API_URL: http://api.so-sanh
+  PUBLIC_WEB_URL: http://web.so-sanh
+  TTS_URL: http://127.0.0.1:9
+  TTS_CACHE_DIR: /tmp/tts
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    # Dữ liệu nằm trong RAM: nhanh, và tắt là sạch.
+    # Ba cờ cuối: hai kho phải quét dòng theo cùng một kiểu, không thì mấy dòng trùng giờ
+    # xếp lúc vầy lúc khác và báo lệch oan.
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=200", "-c", "autovacuum=off", "-c", "synchronize_seqscans=off", "-c", "max_parallel_workers_per_gather=0"]
+    environment: { POSTGRES_USER: ss, POSTGRES_PASSWORD: ss, POSTGRES_DB: postgres }
+    tmpfs: ["/var/lib/postgresql/data:size=1500m"]
+    networks: [kin]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U ss -h 127.0.0.1"], interval: 1s, timeout: 3s, retries: 60 }
+
+  # Hai Redis RIÊNG: pub/sub của Redis không tách theo số DB, dùng chung là lệnh in
+  # của bản này lọt sang bản kia.
+  redis-cu: { image: "redis:7-alpine", networks: [kin] }
+  redis-moi: { image: "redis:7-alpine", networks: [kin] }
+
+  api-cu:
+    <<: *api
+    environment: { <<: *api-env, DATABASE_URL: "postgresql://ss:ss@postgres:5432/cu", REDIS_URL: "redis://redis-cu:6379" }
+    volumes: &nguon-cu
+      - "${CU_DIR}/apps/api/src:/app/apps/api/src:ro"
+      - "${CU_DIR}/packages/config/src:/app/packages/config/src:ro"
+      - "${CU_DIR}/packages/db/src:/app/packages/db/src:ro"
+      - "${CU_DIR}/packages/db/drizzle:/app/packages/db/drizzle:ro"
+      - "${CU_DIR}/packages/types/src:/app/packages/types/src:ro"
+      - "${CU_DIR}/packages/validators/src:/app/packages/validators/src:ro"
+
+  api-moi:
+    <<: *api
+    environment: { <<: *api-env, DATABASE_URL: "postgresql://ss:ss@postgres:5432/moi", REDIS_URL: "redis://redis-moi:6379" }
+    volumes:
+      - "${MOI_DIR}/apps/api/src:/app/apps/api/src:ro"
+      - "${MOI_DIR}/packages/config/src:/app/packages/config/src:ro"
+      - "${MOI_DIR}/packages/db/src:/app/packages/db/src:ro"
+      - "${MOI_DIR}/packages/db/drizzle:/app/packages/db/drizzle:ro"
+      - "${MOI_DIR}/packages/types/src:/app/packages/types/src:ro"
+      - "${MOI_DIR}/packages/validators/src:/app/packages/validators/src:ro"
+
+  # Người chấm: dựng dữ liệu, bắn cùng một loạt thao tác vào hai bản, so câu trả lời.
+  cham:
+    image: pos-so-sanh-nen
+    working_dir: /app
+    networks: [kin]
+    profiles: [cham]
+    environment: { <<: *api-env, PG: "postgresql://ss:ss@postgres:5432", DATABASE_URL: "postgresql://ss:ss@postgres:5432/mau", REDIS_URL: "redis://redis-cu:6379" }
+    volumes:
+      - "${CU_DIR}/apps/api/src:/app/apps/api/src:ro"
+      - "${CU_DIR}/packages/config/src:/app/packages/config/src:ro"
+      - "${CU_DIR}/packages/db/src:/app/packages/db/src:ro"
+      - "${CU_DIR}/packages/db/drizzle:/app/packages/db/drizzle:ro"
+      - "${CU_DIR}/packages/types/src:/app/packages/types/src:ro"
+      - "${CU_DIR}/packages/validators/src:/app/packages/validators/src:ro"
+      - "${SS_DIR}:/app/apps/api/so-sanh:ro"
+      - "${KQ_DIR}:/ket-qua"
+
+networks:
+  kin: { internal: true }

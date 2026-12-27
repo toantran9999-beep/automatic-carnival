@@ -19,6 +19,7 @@ Thước đo: `bash scripts/dem-code-goc.sh` (thêm `--file` để in từng fil
 | 28/10/2026 | 0 | **25.262** / 182 file (−12.655) | Gỡ Bếp/KDS, tích điểm/coupon, khách tự gọi QR (số liệu: 0 lượt dùng), nút "QR bàn", cửa tự đăng ký tổ chức `POST /api/auth/register` (đang mở công khai), `proxy.ts` rỗng, `.agents/skills` bên thứ ba, `PHASE-A-CHANGELOG.md` |
 | 14/12/2026 | 1 (giao 1) | **23.884** / 179 file (−918 so với 24.802 trước giao) | Gỡ hoá đơn (`/api/invoices`), duyệt phiên khách, gán phục vụ cho bàn. 0 lượt dùng thật, nhưng máy quầy tự gọi ~23.400 lượt/8 ngày (~18% tải API). Bảng DB để nguyên. Commit 26101de |
 | 23/12/2026 | Sau Đợt 4 giao diện | **18.957** / 155 file (19.928 ngay trước đó) | Gỡ màn Bán hàng/Bàn ăn kiểu cũ (`_legacy`). So `packages/ui` với shadcn/ui kiểu "new-york" bằng mã: badge, button, card, dialog, input, popover, select, sheet, tabs trùng 86–100% (phần lệch của select là `NativeSelect`, đã viết mới) → là code MIT, ghi `packages/ui/NOTICE` và **bỏ khỏi phép đếm (~700 dòng)**. Phần tác giả gốc tự viết (calendar, date-picker, label) đã viết mới hoặc thay bằng bản shadcn |
+| 27/12/2026 | Máy chủ, giao A | **18.634** / 151 file | Gỡ webhook SePay và các đường không ai gọi (0 lượt trong nhật ký): `/api/orgs`, `GET /auth/me`, `POST /auth/logout`, `GET /reports/revenue-by-hour`, `DELETE /uploads/:id` (31666ea). Dựng bộ so sánh cũ/mới `scripts/so-sanh/`, từ giao B trở đi mỗi lần viết lại phải qua bộ này |
 
 ## Còn lại sau đợt 0 (theo khu)
 

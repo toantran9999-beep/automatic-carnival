@@ -27,6 +27,7 @@ export class ChuanHoa {
   nguCanh = "";
   private duong: string[] = [];
   private maTT = new Map<string, string>();
+  private hen = new Map<number, string>();
   constructor(
     /** Mọi uuid có sẵn trong dữ liệu gốc: hai bên giống nhau nên giữ nguyên để so. */
     private coSan: Set<string>,
@@ -54,17 +55,28 @@ export class ChuanHoa {
     return this.moc(t) ?? new Date(t).toISOString();
   }
 
-  /** null = giờ của dữ liệu gốc, giữ nguyên. Giờ hẹn (hết hạn) làm tròn 5 phút. */
+  /**
+   * null = giờ của dữ liệu gốc, giữ nguyên. Giờ hẹn (hết hạn) làm tròn 5 phút, tính từ LẦN GẶP ĐẦU:
+   * đọc lại trong kho dữ liệu vài phút sau thì "còn 57,5 phút" sẽ ngả 55 hay 60 tuỳ may rủi.
+   */
   private moc(t: number) {
     if (t < this.batDau - 1000) return null;
     const lech = t - Date.now();
-    return lech <= 30_000 ? "<lúc chạy>" : `<sau ${Math.round(lech / 300_000) * 5} phút>`;
+    const cu = this.hen.get(t);
+    if (cu) return cu;
+    if (lech <= 30_000) return "<lúc chạy>";
+    const nhan = `<sau ${Math.round(lech / 300_000) * 5} phút>`;
+    this.hen.set(t, nhan);
+    return nhan;
   }
 
-  /** Giờ VN "HH:MM" này nằm trong khoảng từ lúc bắt đầu tới giờ? */
+  /**
+   * Giờ VN "HH:MM" này nằm trong 10 phút kể từ lúc bắt đầu? Khoảng CỐ ĐỊNH, không lấy "tới giờ":
+   * đơn của hôm trước trùng đúng phút đang chạy sẽ bị che ở một bản mà bản kia thì không.
+   */
   private phutDangChay(s: string) {
     const phut = (t: number) => new Date(t + 7 * 3_600_000).toISOString().slice(11, 16);
-    for (let t = this.batDau; t < Date.now() + 60_000; t += 60_000) if (phut(Math.min(t, Date.now())) === s) return true;
+    for (let i = 0; i <= 10; i++) if (phut(this.batDau + i * 60_000) === s) return true;
     return false;
   }
 

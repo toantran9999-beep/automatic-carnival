@@ -25,7 +25,7 @@ export const createMenuItemSchema = z.object({
   categoryId: z.string().uuid(),
   name: displayNameSchema,
   description: z.string().max(1000).optional(),
-  price: z.number().int().min(0, "El precio no puede ser negativo"),
+  price: z.number().int().min(0, "Giá không được là số âm"),
   imageUrl: publicImageUrlSchema.optional(),
   isAvailable: z.boolean().default(true),
   sortOrder: sortOrderSchema.default(0),

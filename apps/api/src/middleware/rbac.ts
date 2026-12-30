@@ -1,6 +1,7 @@
 import { createMiddleware } from "hono/factory";
 import { PERMISSIONS } from "@restai/config";
 import type { AppEnv } from "../types.js";
+import { t } from "../lib/i18n.js";
 import { verifyOrdersGateToken } from "../lib/jwt.js";
 import { db, schema } from "@restai/db";
 import { eq } from "drizzle-orm";
@@ -10,7 +11,7 @@ export function requirePermission(permission: string) {
     const user = c.get("user") as any;
     if (!user) {
       return c.json(
-        { success: false, error: { code: "UNAUTHORIZED", message: "No autenticado" } },
+        { success: false, error: { code: "UNAUTHORIZED", message: t(c, "token_required") } },
         401,
       );
     }
@@ -19,7 +20,7 @@ export function requirePermission(permission: string) {
       PERMISSIONS[user.role as keyof typeof PERMISSIONS] as readonly string[] | undefined;
     if (!userPermissions) {
       return c.json(
-        { success: false, error: { code: "FORBIDDEN", message: "Rol no válido" } },
+        { success: false, error: { code: "FORBIDDEN", message: t(c, "no_permission") } },
         403,
       );
     }
@@ -37,7 +38,7 @@ export function requirePermission(permission: string) {
 
     if (!hasPermission) {
       return c.json(
-        { success: false, error: { code: "FORBIDDEN", message: "Sin permisos" } },
+        { success: false, error: { code: "FORBIDDEN", message: t(c, "no_permission") } },
         403,
       );
     }

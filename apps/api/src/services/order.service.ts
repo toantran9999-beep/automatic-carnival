@@ -249,10 +249,10 @@ async function resolveOrderItems(
 
     const menuItem = menuItemMap.get(item.menuItemId);
     if (!menuItem) {
-      throw new OrderValidationError(`Item no encontrado: ${item.menuItemId}`);
+      throw new OrderValidationError("Không tìm thấy món trong thực đơn, tải lại trang rồi chọn lại");
     }
     if (!menuItem.is_available) {
-      throw new OrderValidationError(`Item no disponible: ${menuItem.name}`);
+      throw new OrderValidationError(`Món "${menuItem.name}" đang ngưng bán`);
     }
 
     let modifierPricePerUnit = 0;

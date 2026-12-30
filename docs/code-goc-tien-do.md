@@ -25,8 +25,8 @@ Thước đo: `bash scripts/dem-code-goc.sh` (thêm `--file` để in từng fil
 
 ### Hành vi cũ giữ nguyên, chờ hỏi anh Toàn
 
-- Giới hạn 100 lượt/phút là của CẢ QUÁN (chung một địa chỉ mạng). Nhật ký 27–30/12/2026: 7 lượt tải sơ đồ bàn bị chặn, đều lúc 7h38 sáng 30/12.
-- Câu báo tiếng Tây Ban Nha: "Demasiadas solicitudes…" (bấm quá nhanh), "Sin permisos" (không đủ quyền).
+- ~~Giới hạn 100 lượt/phút của cả quán~~: anh Toàn duyệt nâng lên **600** (30/12/2026), vì 7 lượt tải sơ đồ bàn bị chặn lúc 7h38 sáng 30/12. Đăng nhập (20/phút) và mã mở khoá (10 lần/5 phút) giữ nguyên.
+- ~~Câu báo tiếng Tây Ban Nha~~: đã đổi hết sang tiếng Việt (30/12/2026), cả câu "món đang ngưng bán" lúc gửi đơn.
 - Mất Redis quá khoảng 1 phút thì máy chủ thôi nối lại, phải khởi động lại API quầy mới nhận tin. Chưa từng xảy ra.
 - `PATCH /api/settings/branch` với chi nhánh không tồn tại vẫn báo thành công (chỉ chủ quán gọi được). Đổi đường dẫn chi nhánh trùng nhau ra lỗi 500 thay vì câu báo trùng.
 - PATCH thân rỗng ở kho/thực đơn ra lỗi 500; `POST /inventory/movements` bỏ qua `unitCost`; món gọi cùng lượt có thể đổi chỗ vì chỉ xếp theo `created_at`.

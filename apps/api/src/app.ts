@@ -46,7 +46,9 @@ app.use(
   }),
   secureHeaders(),
   requestLog(),
-  rateLimiter(100, 60_000, "global"),
+  // Cả quán chung một địa chỉ mạng nên đây là phần của MỌI máy cộng lại. Mức 100 cũ từng chặn
+  // lượt tải sơ đồ bàn lúc 7h38 sáng 30/12/2026.
+  rateLimiter(600, 60_000, "global"),
 );
 app.use("/api/auth/*", rateLimiter(20, 60_000, "auth"));
 // Mỗi phiếu đọc tốn vài giây CPU trên máy 2 nhân đang bán hàng — chặn trước khi

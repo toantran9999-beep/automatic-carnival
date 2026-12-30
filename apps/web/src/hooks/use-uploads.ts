@@ -32,7 +32,7 @@ export function useUploadImage() {
 
       const json = await res.json();
       if (!json.success) {
-        throw new Error(json.error?.message || "Error al subir imagen");
+        throw new Error(json.error?.message || "Tải ảnh lên không được, thử lại");
       }
       return json.data;
     },

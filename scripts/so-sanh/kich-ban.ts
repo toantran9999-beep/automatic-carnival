@@ -676,9 +676,9 @@ async function khung(m: May) {
   for (const v of ["thungan", "quanly", "admin", "chu_he_thong", "khach_qr"] as Vai[]) for (const [cn, q] of [["", ""], ["", m.chiNhanh], ["", LA.chiNhanh], [LA.chiNhanh, ""], [LA.chiNhanh, m.chiNhanh], [m.chiNhanh, LA.chiNhanh]]) for (const p of ["/api/spaces", "/api/menu/categories"])
     await m.goi(v, "GET", `${p}${q ? `?branchId=${q}` : ""}`, undefined, { headers: { "x-branch-id": cn! } });
   await m.goi("thungan", "GET", "/api/spaces", undefined, { headers: { "x-branch-id": LA.chiNhanh, ...TIENG_ANH.headers } });
-  // Bấm dồn từ một địa chỉ: quá 100 lượt/phút thì chặn; đăng nhập 20 lượt; đếm theo địa chỉ CUỐI, địa chỉ đầu là tự khai.
+  // Bấm dồn từ một địa chỉ: quá 600 lượt/phút thì chặn; đăng nhập 20 lượt; đếm theo địa chỉ CUỐI, địa chỉ đầu là tự khai.
   const tu = (ip: string, rieng = "") => ({ headers: { "x-forwarded-for": ip, ...(rieng ? { "x-real-ip": rieng } : {}) } });
-  for (let i = 0; i < 103; i++) await m.goi("khach_la", "GET", "/health", undefined, tu(`${i}.1.1.1, 9.9.9.1`));
+  for (let i = 0; i < 603; i++) await m.goi("khach_la", "GET", "/health", undefined, tu(`${i % 250}.1.1.1, 9.9.9.1`));
   await m.goi("khach_la", "GET", "/health", undefined, tu("9.9.9.1, 9.9.9.2"));
   await m.goi("khach_la", "GET", "/health", undefined, tu(" 9.9.9.3 , , "));
   await m.goi("khach_la", "GET", "/health", undefined, tu("", "9.9.9.4"));

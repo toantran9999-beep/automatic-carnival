@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
+import { t } from "../lib/i18n.js";
 
 /** Đếm trong bộ nhớ của tiến trình: máy chủ chỉ chạy một bản, khởi động lại thì đếm lại từ đầu. */
 const windows = new Map<string, { used: number; endsAt: number }>();
@@ -29,9 +30,9 @@ function clientIp(c: Context): string {
  * KHOÁ CẢ QUÁN. Chỗ đó phải đếm theo từng người: `(c) => c.get("user")?.sub`.
  */
 export function rateLimiter(
-  maxRequests = 100,
-  windowMs = 60_000,
-  prefix = "global",
+  maxRequests: number,
+  windowMs: number,
+  prefix: string,
   keyFn?: (c: any) => string | undefined,
 ) {
   return createMiddleware(async (c, next) => {
@@ -48,7 +49,7 @@ export function rateLimiter(
 
     if (w.used <= maxRequests) return next();
     return c.json(
-      { success: false, error: { code: "RATE_LIMITED", message: "Demasiadas solicitudes, intenta más tarde" } },
+      { success: false, error: { code: "RATE_LIMITED", message: t(c, "too_many_requests") } },
       429,
     );
   });

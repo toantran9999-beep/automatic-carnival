@@ -64,6 +64,7 @@ export const translations = {
     active_session_not_found: "Không tìm thấy phiên làm việc đang hoạt động",
     item_not_found_with_id: "Không tìm thấy món ăn: {id}",
     internal_server_error: "Lỗi hệ thống nội bộ",
+    too_many_requests: "Bấm nhiều lần quá, đợi vài phút rồi thử lại",
     factura: "Hóa đơn",
     boleta: "Biên lai",
   },
@@ -130,6 +131,7 @@ export const translations = {
     active_session_not_found: "Active session not found",
     item_not_found_with_id: "Item not found: {id}",
     internal_server_error: "Internal server error",
+    too_many_requests: "Too many requests, please wait a few minutes and try again",
     factura: "Invoice",
     boleta: "Receipt",
   }

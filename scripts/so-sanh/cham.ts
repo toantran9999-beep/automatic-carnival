@@ -305,6 +305,7 @@ async function cham() {
   if (wd.chiA.length || wd.chiB.length) lech.push({ kb: "Websocket", o: `Tin tới máy quầy: cũ có riêng ${wd.chiA.length}, mới có riêng ${wd.chiB.length}`, chiTiet: [...wd.chiA.slice(0, 3), ...wd.chiB.slice(0, 3)].map((s) => s.slice(0, 400)) });
 
   if (nhay > 300) { console.log(`Đồng hồ Docker nhảy ${Math.round(nhay)} phần nghìn giây giữa chừng, bỏ lượt đo này.`); process.exit(3); }
+  if (Math.floor(batDau / 3_600_000) !== Math.floor(Date.now() / 3_600_000)) { console.log("Chạy vắt qua giờ mới, báo cáo theo giờ có thể lệch, bỏ lượt đo này."); process.exit(3); }
   await Bun.sleep(800);
   const [da, db] = await Promise.all([doiGi("cu", bang, dongMau, cu.ch), doiGi("moi", bang, dongMau, moi.ch)]);
   const dd = hieu(da, db);

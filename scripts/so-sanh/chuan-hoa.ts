@@ -61,8 +61,17 @@ export class ChuanHoa {
     return lech <= 30_000 ? "<lúc chạy>" : `<sau ${Math.round(lech / 300_000) * 5} phút>`;
   }
 
+  /** Giờ VN "HH:MM" này nằm trong khoảng từ lúc bắt đầu tới giờ? */
+  private phutDangChay(s: string) {
+    const phut = (t: number) => new Date(t + 7 * 3_600_000).toISOString().slice(11, 16);
+    for (let t = this.batDau; t < Date.now() + 60_000; t += 60_000) if (phut(Math.min(t, Date.now())) === s) return true;
+    return false;
+  }
+
   chuoi(s: string, choUuid: (id: string) => string = (id) => this.uuid(id)): string {
     if (s.startsWith("$argon2")) return "<đã băm>";
+    // "10:01" trong báo cáo: hai bản ghi đơn cách nhau vài phần nghìn giây, vắt qua phút mới là lệch.
+    if (/^\d\d:\d\d$/.test(s) && this.phutDangChay(s)) return "<phút chạy>";
     // Mã VietQR: kiểm tổng CRC rồi mới bỏ, vì mã thanh toán bên trong là ngẫu nhiên.
     if (/^0002\d\d.*6304[0-9A-F]{4}$/.test(s)) {
       s = s.slice(0, -4) + (crc16(s.slice(0, -4)) === s.slice(-4) ? "<crc đúng>" : "<crc SAI>");

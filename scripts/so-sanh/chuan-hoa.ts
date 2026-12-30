@@ -58,7 +58,7 @@ export class ChuanHoa {
   private moc(t: number) {
     if (t < this.batDau - 1000) return null;
     const lech = t - Date.now();
-    return lech <= 5000 ? "<lúc chạy>" : `<sau ${Math.round(lech / 300_000) * 5} phút>`;
+    return lech <= 30_000 ? "<lúc chạy>" : `<sau ${Math.round(lech / 300_000) * 5} phút>`;
   }
 
   chuoi(s: string, choUuid: (id: string) => string = (id) => this.uuid(id)): string {

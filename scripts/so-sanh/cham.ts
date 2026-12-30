@@ -61,12 +61,31 @@ async function dung(loai: string) {
       execute format('create sequence ss_%s', c.table_name);
       execute format($f$alter table %I alter column %I set default ('5a5a5a5a-%s-4000-8000-' || lpad(to_hex(nextval('ss_%s')), 12, '0'))::uuid$f$, c.table_name, c.column_name, lpad(to_hex(n), 4, '0'), c.table_name);
     end loop; end $do$`);
+  await tachGio(mau);
   await mau.unsafe("vacuum analyze");
   const [dem] = await mau`select (select count(*) from orders) don, (select count(*) from menu_items) mon, (select count(*) from payments) tien`;
   await mau.end();
   await nhanDoi();
   console.log(`Kho mẫu (${loai}): ${dem!.don} đơn, ${dem!.mon} món, ${dem!.tien} lần tính tiền`);
   process.exit(0);
+}
+
+/**
+ * Các dòng ghi chung một lượt có created_at y hệt nhau, mà máy chủ xếp theo created_at, nên
+ * thứ tự của chúng tuỳ chỗ nằm trên đĩa: hai kho giống nhau vẫn ra khác. Ở kho THỬ, mỗi dòng
+ * được lệch thêm vài phần triệu giây theo đúng thứ tự ghi. Bản mới ghi khác thứ tự thì vẫn lộ.
+ * Chạy lại nhiều lần không sao.
+ */
+async function tachGio(mau: ReturnType<typeof mo>) {
+  await mau.unsafe(`create or replace function ss_tach_gio() returns trigger language plpgsql as $f$ begin
+    new.created_at := new.created_at + nextval('ss_gio_' || tg_table_name) * interval '1 microsecond'; return new; end $f$`);
+  await mau.unsafe(`do $do$ declare c record; begin
+    for c in select table_name from information_schema.columns where table_schema='public' and column_name='created_at' order by 1 loop
+      execute format('drop trigger if exists ss_tach_gio on %I', c.table_name);
+      execute format('update %1$I t set created_at = t.created_at + (x.n - 1) * interval ''1 microsecond'' from (select ctid c, row_number() over (partition by created_at order by ctid) n from %1$I) x where x.c = t.ctid and x.n > 1', c.table_name);
+      execute format('create sequence if not exists ss_gio_%s', c.table_name);
+      execute format('create trigger ss_tach_gio before insert on %I for each row execute function ss_tach_gio()', c.table_name);
+    end loop; end $do$`);
 }
 
 async function nhanDoi() {
@@ -220,6 +239,11 @@ async function cham() {
   };
 
   const batDau = Date.now();
+  // Docker vừa mở hay chỉnh lại đồng hồ giữa chừng. Đồng hồ nhảy thì đơn sau có giờ trước đơn
+  // trước, hai bản xếp khác nhau: lượt đo đó bỏ, chay.sh tự đo lại.
+  const [d0, p0] = [Date.now(), performance.now()];
+  let nhay = 0;
+  setInterval(() => { nhay = Math.max(nhay, Math.abs(Date.now() - d0 - (performance.now() - p0))); }, 100);
   const hai = await Promise.all(["cu", "moi"].map(async (k) => {
     const goc = `http://api-${k}:3001`;
     for (let i = 0; ; i++) {
@@ -259,6 +283,7 @@ async function cham() {
   const wd = hieu(wa, wb);
   if (wd.chiA.length || wd.chiB.length) lech.push({ kb: "Websocket", o: `Tin tới máy quầy: cũ có riêng ${wd.chiA.length}, mới có riêng ${wd.chiB.length}`, chiTiet: [...wd.chiA.slice(0, 3), ...wd.chiB.slice(0, 3)].map((s) => s.slice(0, 400)) });
 
+  if (nhay > 300) { console.log(`Đồng hồ Docker nhảy ${Math.round(nhay)} phần nghìn giây giữa chừng, bỏ lượt đo này.`); process.exit(3); }
   await Bun.sleep(800);
   const [da, db] = await Promise.all([doiGi("cu", bang, dongMau, cu.ch), doiGi("moi", bang, dongMau, moi.ch)]);
   const dd = hieu(da, db);
@@ -294,5 +319,6 @@ async function cham() {
 const [lenh, loai] = process.argv.slice(2);
 if (lenh === "dung") await dung(loai ?? "gia");
 else if (lenh === "nhan") { await nhanDoi(); process.exit(0); }
+else if (lenh === "tach") { const m = mo("mau"); await tachGio(m); await m.unsafe("vacuum analyze"); await m.end(); await nhanDoi(); process.exit(0); }
 else if (lenh === "cham") await cham();
 else { console.error("Cần: dung [gia|that] | cham"); process.exit(2); }

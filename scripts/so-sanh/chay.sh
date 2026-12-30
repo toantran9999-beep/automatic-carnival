@@ -49,8 +49,7 @@ mot_luot() { # <thư mục cũ> <thư mục mới> <tên cũ> <tên mới>
     dc exec -T postgres createdb -U ss mau
     if [ "$LOAI" = that ]; then # bản đã làm sạch sẵn, xem nhap-du-lieu.sh
       dc exec -T postgres pg_restore -U ss -d mau --no-owner --no-privileges < "$KHO/restai-sach.dump"
-      dc exec -T postgres psql -U ss -d mau -qc "vacuum analyze"
-      dc run --rm -T cham bun apps/api/so-sanh/cham.ts nhan < /dev/null 2>&1 | grep -vE "Container|Network" || true
+      dc run --rm -T cham bun apps/api/so-sanh/cham.ts tach < /dev/null 2>&1 | grep -vE "Container|Network" || true
     else
       dc run --rm -T cham bun apps/api/so-sanh/cham.ts dung gia < /dev/null 2>&1 | grep -vE "Container|Network"
     fi
@@ -63,6 +62,8 @@ mot_luot() { # <thư mục cũ> <thư mục mới> <tên cũ> <tên mới>
   dc run --rm -T -e TEN_CU -e TEN_MOI -e LOAI -e BAM_LAI="${BAM_LAI:-400}" cham bun apps/api/so-sanh/cham.ts cham < /dev/null || ma=$?
   dc logs --no-log-prefix api-moi > "$KHO/ket-qua/log-moi.txt" 2>&1; dc logs --no-log-prefix api-cu > "$KHO/ket-qua/log-cu.txt" 2>&1
   nhip "Xong. Báo cáo: $KHO/ket-qua/bao-cao.md"
+  if [ $ma = 3 ] && [ "${LAN:-1}" -lt 3 ]; then nhip "Đo lại"; LAN=$(( ${LAN:-1} + 1 )); mot_luot "$@"; return $?; fi
+  LAN=1
   return $ma
 }
 [ "${GIU:-0}" = 1 ] || trap don_dep EXIT   # GIU=1: để docker chạy, lượt sau nhanh hơn

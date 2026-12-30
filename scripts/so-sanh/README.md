@@ -26,6 +26,11 @@ Mã mới sinh, giờ ghi, vé đăng nhập, mật khẩu băm, mã tiền ng�
 - Viết lại một đường mà nó chưa được bấm tới nơi (báo cáo có liệt kê) thì thêm thao tác vào `kich-ban.ts` **trước**, chạy cũ với cũ cho xanh, rồi mới viết lại.
 - Thêm dòng che vào `chuan-hoa.ts` là làm mù đúng chỗ đó. Che càng hẹp càng tốt.
 
+Hai thứ từng gây báo động giả với dữ liệu thật (30/12/2026), nay đã chặn sẵn:
+
+- **Dòng ghi cùng lượt có giờ trùng nhau.** Kho thử tự lệch mỗi dòng vài phần triệu giây theo thứ tự ghi (`tachGio` trong `cham.ts`). Trên máy chủ thật các dòng này VẪN có thể đổi chỗ, vì chỗ đọc chỉ xếp theo `created_at`.
+- **Đồng hồ Docker nhảy khi vừa mở.** Lượt đo có đồng hồ nhảy bị bỏ, `chay.sh` tự đo lại, tối đa 3 lần.
+
 **Bộ này không kiểm được:** giao diện web, máy in và loa thật, tốc độ, hai máy bấm cùng lúc, ảnh AI, giọng đọc, đường MoMo.
 
 ## Dữ liệu thật

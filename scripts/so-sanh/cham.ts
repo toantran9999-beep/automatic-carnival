@@ -330,7 +330,7 @@ async function cham() {
       const [x, y] = [cu.ghi[i], moi.ghi[i]];
       const d = soLech({ goi: x?.nhan, ma: x?.ma, than: x?.than, dau: x?.dau }, { goi: y?.nhan, ma: y?.ma, than: y?.than, dau: y?.dau });
       if (!d.length) continue;
-      const chiThuTu = x && y && x.ma === y.ma && x.nhan === y.nhan && JSON.stringify(xepLai(x.than)) === JSON.stringify(xepLai(y.than));
+      const chiThuTu = x && y && x.ma === y.ma && x.nhan === y.nhan && JSON.stringify(x.dau) === JSON.stringify(y.dau) && JSON.stringify(xepLai(x.than)) === JSON.stringify(xepLai(y.than));
       lech.push({ kb: ten, o: `${chiThuTu ? "(chỉ khác thứ tự dòng) " : ""}Lượt ${i + 1}: ${x?.nhan ?? y?.nhan}`, chiTiet: d });
     }
     const tin = hieu(cu.layTin(), moi.layTin());

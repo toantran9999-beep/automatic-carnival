@@ -20,7 +20,7 @@
 | `routes/` | `auth, branches, menu, tables, spaces, orders, payments, inventory, staff, reports, settings, uploads, ai-images, shifts, tts…` (kitchen/loyalty/coupons/customer đã gỡ 28/10/2026; `invoices`, duyệt phiên khách, gán phục vụ cho bàn gỡ 14/12/2026, bảng DB `invoices`/`table_assignments` vẫn còn, rỗng). |
 | `services/` | `order.service` (tạo đơn + trừ kho + snapshot unit + hủy đơn), `session.service` (phiên bàn: create/approve/end), `inventory.service`. |
 | `middleware/` | `auth` (JWT), `tenant` (đọc `x-branch-id` → tenant), `rbac` (`requirePermission`), `error-handler`, `rate-limit`. |
-| `lib/` | `r2` (`storeUpload`/`deleteUpload` — R2 nếu cấu hình, ngược lại lưu cục bộ volume), `i18n` (`t(c,key)`), `logger`, `redis`, `id`, `timezone`. |
+| `lib/` | `r2` (`storeUpload`/`deleteUpload` — R2 nếu cấu hình, ngược lại lưu cục bộ volume), `i18n` (`t(c,key)`), `logger`, `redis`, `id`, `timezone`, `branch-scope` (kiểm mã gửi lên có thuộc chi nhánh không, đổi trường gửi lên sang cột; dùng cho mọi route viết lại từ 30/12/2026). |
 | `ws/` | `manager` (publish theo channel `branch:<id>`), `handlers`. |
 
 **Quy ước route:** mỗi route tự gắn `authMiddleware + tenantMiddleware`. Phân quyền: `requirePermission("menu:read"...)`. Phạm vi chi nhánh qua header `x-branch-id`; report hỗ trợ `?allBranches=true` cho org_admin/super_admin (`reports.ts` → `resolveReportScope`).
@@ -56,7 +56,7 @@
 ## 4. packages
 
 - **db** — `schema/{enums,tenants,auth,tables,menu,orders,loyalty,inventory,payments,staff,coupons,register}.ts`; `drizzle/` migrations + `meta/`; `seed.ts` (⚠️ TRUNCATE toàn bộ rồi seed — KHÔNG chạy trên prod); `migrate.ts`; `setup-coffee-modifiers.ts` (script một lần dựng nhóm tùy chọn cà phê + gộp "(nhẹ)").
-- **validators** — `index.ts` (zod schema cho mọi input).
+- **validators** — zod schema cho mọi input: `menu.ts`, `inventory.ts`, `common.ts`, phần còn lại ở `index.ts` (`index.ts` xuất lại tất cả).
 - **config** — `index.ts` chứa **`PERMISSIONS`** (quyền theo vai trò) + state machine trạng thái đơn.
 - **ui** — shadcn components. **types** — kiểu WS dùng chung.
 - **postcss-compat** (`packages/postcss-compat/`) — plugin PostCSS nội bộ **`@restai/postcss-compat`**, hạ cấp CSS build cho WebView cũ trên máy POS Android. Chi tiết ở mục 7.

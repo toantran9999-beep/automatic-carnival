@@ -14,7 +14,7 @@ Thoát 0 là giống hệt, 1 là có chỗ lệch. Báo cáo ở `D:\Projects\_
 
 ## So những gì
 
-- **Câu trả lời**: mã trả về và toàn bộ nội dung của khoảng 1.700 lượt bấm, đủ vai (chưa đăng nhập, bếp, phục vụ, thu ngân, quản lý, chủ).
+- **Câu trả lời**: mã trả về và toàn bộ nội dung của khoảng 1.800 lượt bấm, đủ vai (chưa đăng nhập, bếp, phục vụ, thu ngân, quản lý, chủ).
 - **Tin phát cho quầy**: phiếu in, đổi trạng thái bàn. Lệch ở đây là quầy không in dù màn hình vẫn đúng.
 - **Kho dữ liệu**: mọi dòng thêm, đổi, mất ở mọi bảng.
 

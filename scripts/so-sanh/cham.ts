@@ -11,7 +11,7 @@ import { writeFileSync } from "node:fs";
 import { sign } from "hono/jwt";
 import { hash } from "@node-rs/argon2";
 import { ChuanHoa, soLech, xepLai } from "./chuan-hoa";
-import { KICH_BAN, type DuLieu, type May, type Vai } from "./kich-ban";
+import { KICH_BAN, LA, type DuLieu, type May, type Vai } from "./kich-ban";
 
 const PG = process.env.PG!;
 const mo = (kho: string) => postgres(`${PG}/${kho}`, { max: 4, onnotice: () => {} });
@@ -88,7 +88,28 @@ async function tachGio(mau: ReturnType<typeof mo>) {
     end loop; end $do$`);
 }
 
+/**
+ * Một chi nhánh khác, mỗi thứ một cái, mã cố định (LA trong kich-ban.ts). Để thử: đang ở chi
+ * nhánh này mà gọi mã của chi nhánh kia thì phải bị từ chối.
+ */
+async function chiNhanhLa(mau: ReturnType<typeof mo>) {
+  const [{ organization_id: org }] = await mau`select organization_id from users where email=${EMAIL("admin")}` as any;
+  await mau`insert into branches (id, organization_id, name, slug) values (${LA.chiNhanh}, ${org}, 'Chi nhánh lạ', 'chi-nhanh-la-ss') on conflict do nothing`;
+  const chung = { branch_id: LA.chiNhanh, organization_id: org };
+  for (const [bang, dong] of [
+    ["menu_categories", { id: LA.dmMon, name: "DM lạ", ...chung }],
+    ["menu_items", { id: LA.mon, category_id: LA.dmMon, name: "Món lạ", price: 100, ...chung }],
+    ["modifier_groups", { id: LA.nhom, name: "Nhóm lạ", ...chung }],
+    ["modifiers", { id: LA.tuyChon, group_id: LA.nhom, name: "Tùy chọn lạ" }],
+    ["inventory_categories", { id: LA.dmKho, name: "DM kho lạ", ...chung }],
+    ["inventory_items", { id: LA.kho, name: "Hàng lạ", unit: "g", barcode: "8930009999999", ...chung }],
+  ] as const) await mau`insert into ${mau(bang)} ${mau(dong as any)} on conflict do nothing`;
+}
+
 async function nhanDoi() {
+  const m = mo("mau");
+  await chiNhanhLa(m);
+  await m.end();
   const g = mo("postgres");
   await g`select pg_terminate_backend(pid) from pg_stat_activity where datname='mau' and pid<>pg_backend_pid()`;
   for (const k of ["cu", "moi"]) {

@@ -11,7 +11,7 @@ fi   # BUOC=2: chỉ chạy bước 2
 SAI="$KHO/ma/co-y-sai"; mkdir -p "$SAI"
 cp -r "$D_CU/." "$SAI/"
 LOI='shot hạt đắt tính thiếu 1 shot|packages/config/src/bean-shot-pricing.ts|s/(totalShots - 1)/(totalShots - 2)/|^## Giá từng món: Lượt
-kho trừ dư 1%|apps/api/src/services/inventory.service.ts|s/::numeric - \$\{deductQty\}/::numeric - ${deductQty}::numeric*1.01/|^## Kho dữ liệu: Bảng inventory_items
+kho trừ dư 1%|apps/api/src/services/inventory.service.ts|s/stockPlus\(-used\)/stockPlus(-used * 1.01)/|^## Kho dữ liệu: Bảng inventory_items
 quên báo quầy khi bàn trả xong|apps/api/src/routes/payments.ts|s/type: "session:ended"/type: "session:end"/|^## Tính tiền: Tin phát|^## Bàn ăn: Tin phát
 phục vụ xem được doanh thu|packages/config/src/index.ts|s/"payments:create", "payments:read",/"payments:create", "payments:read", "reports:read",/|^## Quyền từng vai: Lượt [0-9]+: phucvu GET .api.reports
 báo cáo lệch 1 tiếng|apps/api/src/routes/reports.ts|s/7 hours., .HH24.\)/6 hours'"'"', '"'"'HH24'"'"')/|^## Đọc mọi trang: Lượt [0-9]+: admin GET .api.reports.overview

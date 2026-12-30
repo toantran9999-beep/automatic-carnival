@@ -1,17 +1,15 @@
 import { and, eq, sql } from "drizzle-orm";
-import { db, schema } from "@restai/db";
+import { db, schema, type DbOrTx } from "@restai/db";
+import type { inventoryMovementTypes } from "@restai/validators";
 
-/**
- * Records an inventory movement and updates the item's stock accordingly.
- * Returns the created movement record.
- * Throws if the inventory item is not found.
+/*
+ * Lõi kho. Hai luật, mọi chỗ đụng tồn kho đều phải theo:
+ *  1. Tồn chỉ đổi cùng lúc với một dòng phiếu (`inventory_movements`), trong cùng một
+ *     transaction. Đổi tồn mà không có phiếu là sau này không ai lần ra vì sao lệch.
+ *  2. Phiếu cộng hay trừ do `movementSign()` quyết định, không nơi nào tự đoán.
  */
-export type MovementType =
-  | "purchase"
-  | "consumption"
-  | "waste"
-  | "adjustment"
-  | "issue";
+
+export type MovementType = (typeof inventoryMovementTypes)[number];
 
 /**
  * Dấu của một loại phiếu: +1 cộng vào kho, -1 trừ ra.
@@ -24,160 +22,146 @@ export function movementSign(type: MovementType): 1 | -1 {
   return type === "purchase" || type === "adjustment" ? 1 : -1;
 }
 
-export async function recordMovement(params: {
+const stock = schema.inventoryItems.current_stock;
+const cost = schema.inventoryItems.cost_per_unit;
+
+/**
+ * Tồn hiện tại cộng thêm một lượng (âm là bớt), tính ngay trong câu UPDATE để hai máy bấm
+ * cùng lúc không đè mất của nhau.
+ *
+ * ⚠️ TUYỆT ĐỐI KHÔNG thêm `::text` vào cuối. Drizzle khai cột numeric là chuỗi nên rất dễ
+ * tưởng phải ép về text, nhưng Postgres không tự ép text → numeric khi gán: API trả 500. Lỗi
+ * này từng nằm sẵn trong code mà không ai thấy, tới lần đầu lưu phiếu nhập (07/08/2026) mới lộ.
+ */
+const stockPlus = (delta: number) => sql`(${stock}::numeric + ${delta})`;
+
+/**
+ * Giá vốn bình quân gia quyền sau khi nhập thêm: (tồn cũ × giá cũ + nhập × giá nhập) / tổng.
+ * Đơn vị là XU. Tồn cũ ≤ 0 (kho mới dựng) thì lấy thẳng giá nhập, không thì chia cho 0.
+ */
+const averagedCost = (quantity: number, unitCost: number) => sql`CASE
+  WHEN ${stock}::numeric > 0
+  THEN round((${stock}::numeric * ${cost} + ${quantity}::numeric * ${unitCost}) / (${stock}::numeric + ${quantity}))::int
+  ELSE ${unitCost}
+END`;
+
+export interface NewMovement {
   itemId: string;
   type: MovementType;
   quantity: number;
   reference?: string | null;
   notes?: string | null;
   createdBy?: string | null;
+  /** Giá nhập (XU / đơn vị nền). Có giá thì giá vốn của mặt hàng được tính lại. */
   unitCost?: number | null;
-}): Promise<typeof schema.inventoryMovements.$inferSelect> {
-  const { itemId, type, quantity, reference, notes, createdBy, unitCost } = params;
+}
 
-  return await db.transaction(async (tx) => {
-    // Read inside transaction with row lock
-    const [item] = await tx
-      .select()
-      .from(schema.inventoryItems)
-      .where(eq(schema.inventoryItems.id, itemId))
-      .limit(1)
-      .for("update");
+/** Ghi một dòng phiếu và đổi tồn theo. Gọi TRONG transaction của bên gọi. */
+export async function postMovement(tx: DbOrTx, m: NewMovement) {
+  const [movement] = await tx
+    .insert(schema.inventoryMovements)
+    .values({
+      item_id: m.itemId,
+      type: m.type,
+      quantity: String(m.quantity),
+      reference: m.reference || null,
+      notes: m.notes || null,
+      created_by: m.createdBy || null,
+      unit_cost: m.unitCost ?? null,
+    })
+    .returning();
 
-    if (!item) {
-      throw new InventoryItemNotFoundError(`Item no encontrado: ${itemId}`);
-    }
+  await tx
+    .update(schema.inventoryItems)
+    .set({
+      current_stock: stockPlus(movementSign(m.type) * m.quantity),
+      ...(m.unitCost != null && { cost_per_unit: averagedCost(m.quantity, m.unitCost) }),
+    })
+    .where(eq(schema.inventoryItems.id, m.itemId));
 
-    const [movement] = await tx
-      .insert(schema.inventoryMovements)
-      .values({
-        item_id: itemId,
-        type,
-        quantity: String(quantity),
-        reference: reference || null,
-        notes: notes || null,
-        created_by: createdBy || null,
-        unit_cost: unitCost ?? null,
-      })
-      .returning();
+  return movement!;
+}
 
-    // Atomic stock update using SQL. Dấu do movementSign() quyết định — một chỗ duy
-    // nhất, để không nơi nào tự đoán "loại này cộng hay trừ".
-    //
-    // ⚠️ TUYỆT ĐỐI KHÔNG thêm `::text` vào cuối biểu thức. `current_stock` là
-    // numeric(10,3) trong DB; drizzle khai kiểu TS là string nên rất dễ tưởng phải
-    // ép về text. Postgres KHÔNG tự ép text → numeric khi gán, và trả thẳng
-    //   'column "current_stock" is of type numeric but expression is of type text'
-    // → API 500. Lỗi này nằm sẵn trong code từ đầu ở CẢ recordMovement lẫn
-    // deductForOrder, không ai thấy vì kho chưa từng được dùng thật; đến lúc bấm
-    // "Lưu phiếu nhập" lần đầu (07/08/2026) mới lộ.
-    const delta = movementSign(type) * quantity;
-    await tx
-      .update(schema.inventoryItems)
-      .set({
-        current_stock: sql`(${schema.inventoryItems.current_stock}::numeric + ${delta})`,
-      })
-      .where(eq(schema.inventoryItems.id, itemId));
-
-    return movement;
+/**
+ * Cả phiếu nằm trong MỘT transaction: nhập 8 loại mà lỗi ở loại thứ 5, ghi được 4 dòng rồi
+ * dừng thì tồn kho sai mà không ai biết sai chỗ nào.
+ */
+export function postMovements(movements: NewMovement[]) {
+  return db.transaction(async (tx) => {
+    const created = [];
+    for (const m of movements) created.push(await postMovement(tx, m));
+    return created;
   });
 }
 
 /**
- * Auto-deducts inventory for a completed order based on recipe ingredients.
- * Checks if inventory tracking is enabled for the branch.
- * Marks the order as inventory_deducted to prevent double deduction.
+ * Trừ kho cho một đơn vừa xong, theo công thức từng món và tùy chọn khách chọn, rồi đánh dấu
+ * đơn đã trừ. Chi nhánh chưa bật kho thì không làm gì (và không đánh dấu).
  */
-export async function deductForOrder(params: {
-  orderId: string;
-  orderNumber: string;
-  branchId: string;
-}): Promise<void> {
-  const { orderId, orderNumber, branchId } = params;
-
-  // Check if inventory is enabled for this branch
-  const [branchSettings] = await db
+export async function deductForOrder(order: { orderId: string; orderNumber: string; branchId: string }): Promise<void> {
+  const [branch] = await db
     .select({ settings: schema.branches.settings })
     .from(schema.branches)
-    .where(eq(schema.branches.id, branchId))
-    .limit(1);
+    .where(eq(schema.branches.id, order.branchId));
+  if (!(branch?.settings as { inventory_enabled?: boolean } | null)?.inventory_enabled) return;
 
-  const inventoryEnabled = (branchSettings?.settings as any)?.inventory_enabled;
+  const lines = await db.select().from(schema.orderItems).where(eq(schema.orderItems.order_id, order.orderId));
 
-  if (!inventoryEnabled) {
-    return;
-  }
-
-  const orderItemsList = await db
-    .select()
-    .from(schema.orderItems)
-    .where(eq(schema.orderItems.order_id, orderId));
-
-  // Wrap all deductions + flag in a transaction
   await db.transaction(async (tx) => {
-    for (const orderItem of orderItemsList) {
-      // Món nhập tay không gắn menu item → không có công thức, bỏ qua trừ kho.
-      if (!orderItem.menu_item_id) continue;
-
-      const baseRecipe = await tx
-        .select()
-        .from(schema.recipeIngredients)
-        .where(eq(schema.recipeIngredients.menu_item_id, orderItem.menu_item_id));
-
-      if (baseRecipe.length === 0) continue;
-
-      const chosen = await tx
-        .select({
-          modifier_id: schema.orderItemModifiers.modifier_id,
-          modifier_name: schema.orderItemModifiers.name,
-          inventory_item_id: schema.modifierIngredients.inventory_item_id,
-          quantity_delta: schema.modifierIngredients.quantity_delta,
-          replaces_item_id: schema.modifierIngredients.replaces_item_id,
-          value_mode: schema.modifierIngredients.value_mode,
-          input_value: schema.orderItemModifiers.input_value,
-        })
-        .from(schema.orderItemModifiers)
-        .innerJoin(
-          schema.modifierIngredients,
-          eq(schema.modifierIngredients.modifier_id, schema.orderItemModifiers.modifier_id),
-        )
-        .where(eq(schema.orderItemModifiers.order_item_id, orderItem.id));
-
-      const { amounts, modifierNames } = resolveIngredientAmounts(baseRecipe, chosen);
-
-      const suffix = modifierNames.length ? ` (${modifierNames.join(", ")})` : "";
-
-      for (const [inventoryItemId, perUnit] of amounts) {
-        // Tùy chọn có thể trừ hết sạch một nguyên liệu ("Không đường"). Ghi phiếu 0
-        // hoặc âm là bịa ra chuyện không xảy ra.
-        if (perUnit <= 0) continue;
-        const deductQty = perUnit * orderItem.quantity;
-
-        await tx
-          .update(schema.inventoryItems)
-          .set({
-            current_stock: sql`(${schema.inventoryItems.current_stock}::numeric - ${deductQty})`,
-          })
-          // track_stock = false (nước đá, nước lọc…): vẫn ghi dòng consumption bên dưới
-          // để báo cáo giá vốn đủ, nhưng tồn đứng yên — không ai ghi phiếu nhập mấy thứ
-          // này, trừ mãi chỉ ra số âm vô nghĩa che mất món âm thật.
-          .where(and(eq(schema.inventoryItems.id, inventoryItemId), eq(schema.inventoryItems.track_stock, true)));
-
-        await tx.insert(schema.inventoryMovements).values({
-          item_id: inventoryItemId,
-          type: "consumption",
-          quantity: String(deductQty),
-          reference: orderNumber,
-          notes: `Tự trừ: ${orderItem.name} x${orderItem.quantity}${suffix}`,
-        });
-      }
-    }
-
-    await tx
-      .update(schema.orders)
-      .set({ inventory_deducted: true })
-      .where(eq(schema.orders.id, orderId));
+    for (const line of lines) await deductLine(tx, line, order.orderNumber);
+    await tx.update(schema.orders).set({ inventory_deducted: true }).where(eq(schema.orders.id, order.orderId));
   });
+}
+
+async function deductLine(tx: DbOrTx, line: typeof schema.orderItems.$inferSelect, orderNumber: string) {
+  // Món nhập tay không gắn với thực đơn nên không có công thức.
+  if (!line.menu_item_id) return;
+  const recipe = await tx
+    .select()
+    .from(schema.recipeIngredients)
+    .where(eq(schema.recipeIngredients.menu_item_id, line.menu_item_id));
+  if (recipe.length === 0) return;
+
+  const chosen = await tx
+    .select({
+      modifier_id: schema.orderItemModifiers.modifier_id,
+      modifier_name: schema.orderItemModifiers.name,
+      inventory_item_id: schema.modifierIngredients.inventory_item_id,
+      quantity_delta: schema.modifierIngredients.quantity_delta,
+      replaces_item_id: schema.modifierIngredients.replaces_item_id,
+      value_mode: schema.modifierIngredients.value_mode,
+      input_value: schema.orderItemModifiers.input_value,
+    })
+    .from(schema.orderItemModifiers)
+    .innerJoin(
+      schema.modifierIngredients,
+      eq(schema.modifierIngredients.modifier_id, schema.orderItemModifiers.modifier_id),
+    )
+    .where(eq(schema.orderItemModifiers.order_item_id, line.id));
+
+  const { amounts, modifierNames } = resolveIngredientAmounts(recipe, chosen);
+  const options = modifierNames.length ? ` (${modifierNames.join(", ")})` : "";
+
+  for (const [itemId, perUnit] of amounts) {
+    // Tùy chọn có thể bớt sạch một nguyên liệu ("Không đường"). Ghi phiếu 0 hoặc âm là bịa.
+    if (perUnit <= 0) continue;
+    const used = perUnit * line.quantity;
+
+    // Không dùng postMovement: hàng không theo dõi tồn (nước đá, nước lọc…) vẫn phải ghi phiếu
+    // để báo cáo giá vốn đủ, nhưng tồn đứng yên. Không ai ghi phiếu nhập mấy thứ này, trừ mãi
+    // chỉ ra số âm vô nghĩa che mất món âm thật.
+    await tx
+      .update(schema.inventoryItems)
+      .set({ current_stock: stockPlus(-used) })
+      .where(and(eq(schema.inventoryItems.id, itemId), eq(schema.inventoryItems.track_stock, true)));
+    await tx.insert(schema.inventoryMovements).values({
+      item_id: itemId,
+      type: "consumption",
+      quantity: String(used),
+      reference: orderNumber,
+      notes: `Tự trừ: ${line.name} x${line.quantity}${options}`,
+    });
+  }
 }
 
 /**
@@ -277,14 +261,4 @@ export function resolveIngredientAmounts(
   }
 
   return { amounts, modifierNames };
-}
-
-/**
- * Custom error for when an inventory item is not found.
- */
-export class InventoryItemNotFoundError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "InventoryItemNotFoundError";
-  }
 }

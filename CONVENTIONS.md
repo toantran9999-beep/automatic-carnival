@@ -53,8 +53,10 @@ bình thường.** Bên web gọi bằng `apiFetchBlob` (cùng file `fetcher.ts`
 
 **Hiện trạng:** `AppError` có sẵn ở
 [middleware/error-handler.ts](apps/api/src/middleware/error-handler.ts) nhưng
-**chưa route nào dùng** — 20 route đang viết tay ~181 chỗ
-`return c.json({ success: false, ... }, 4xx)`.
+mới có `menu.ts` và `inventory.ts` dùng (30/12/2026) — các route còn lại đang viết
+tay ~97 chỗ `return c.json({ success: false, ... }, 4xx)`. Dùng sẵn `notFound(khoá)`,
+`badRequest(khoá)`, `orNotFound(dòng, khoá)` trong
+[lib/branch-scope.ts](apps/api/src/lib/branch-scope.ts), khoá lấy ở `i18n.ts`.
 
 **Luật cho code mới:** lỗi nghiệp vụ thì **ném `AppError(code, message, status)`**.
 Lợi: mã lỗi và mã HTTP nằm cùng một chỗ, không lệch nhau.
@@ -64,7 +66,7 @@ Lợi: mã lỗi và mã HTTP nằm cùng một chỗ, không lệch nhau.
 bảng đó thì ra **lỗi 500 "Lỗi máy chủ"** — người dùng không hiểu gì, còn mình thì
 tìm mãi không ra. Nên **service cũng dùng `AppError`**, đừng ném `Error` chuỗi trần.
 
-Không phải sửa lại 181 chỗ cũ. Sửa dần khi có dịp đụng vào file nào.
+Không phải sửa lại hết các chỗ cũ. Sửa dần khi có dịp đụng vào file nào.
 
 ---
 
@@ -75,6 +77,9 @@ Không phải sửa lại 181 chỗ cũ. Sửa dần khi có dịp đụng vào 
 - Động từ: `GET` đọc · `POST` tạo · `PATCH` sửa một phần · `DELETE` xoá.
   **Không dùng `PUT`.**
 - Mỗi route **bắt buộc** khai `requirePermission(...)`.
+- Mã (uuid) do máy khách gửi lên thì **phải kiểm có thuộc chi nhánh đang thao tác** trước khi
+  đọc hay ghi: `ownRow` / `requireInBranch` trong [lib/branch-scope.ts](apps/api/src/lib/branch-scope.ts).
+  Đừng viết lại câu điều kiện `branch_id` + `organization_id` bằng tay.
 
 ### ⚠️ Quyền thôi là KHÔNG ĐỦ
 
@@ -416,7 +421,7 @@ Chi tiết ở [ARCHITECTURE.md](ARCHITECTURE.md) mục 8.
 | Việc | Quy mô |
 |---|---|
 | 369 chỗ `lang === "vi"` → `t()` | ~25 file, làm theo từng file khi đụng vào |
-| 181 chỗ báo lỗi viết tay → `AppError` | 20 route, làm dần |
+| ~97 chỗ báo lỗi viết tay → `AppError` | 13 route, làm dần |
 | 30 file còn tự định nghĩa `Skeleton` | thay khi đụng vào |
 | 3 chỗ còn `role="switch"` vẽ tay → `Switch` | connections, device-tab, tables |
 | Món tùy chọn (`menu/_components/`): nút ↑↓ chép đôi ở 2 chỗ, ô tích thô của trình duyệt, min/max không chặn cấu hình vô lý (tối thiểu 2 mà tối đa 1), đoán ngôn ngữ bằng so chuỗi | một đợt riêng |

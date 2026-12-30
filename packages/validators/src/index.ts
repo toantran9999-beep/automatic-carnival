@@ -1,20 +1,9 @@
 import { z } from "zod";
+import { publicImageUrlSchema } from "./common";
 
-const publicImageUrlSchema = z
-  .string()
-  .trim()
-  .refine(
-    (value) => {
-      if (value.startsWith("/")) return true;
-      try {
-        const url = new URL(value);
-        return url.protocol === "http:" || url.protocol === "https:";
-      } catch {
-        return false;
-      }
-    },
-    "Duong dan anh khong hop le",
-  );
+export { idParamSchema } from "./common";
+export * from "./inventory";
+export * from "./menu";
 
 // Auth validators
 export const loginSchema = z.object({
@@ -43,75 +32,6 @@ export const createBranchSchema = z.object({
 });
 
 export const updateBranchSchema = createBranchSchema.partial();
-
-// Menu validators
-export const createCategorySchema = z.object({
-  name: z.string().min(1).max(255),
-  description: z.string().max(500).optional(),
-  imageUrl: publicImageUrlSchema.optional(),
-  sortOrder: z.number().int().min(0).default(0),
-  isActive: z.boolean().default(true),
-});
-
-export const updateCategorySchema = createCategorySchema.partial();
-
-export const createMenuItemSchema = z.object({
-  categoryId: z.string().uuid(),
-  name: z.string().min(1).max(255),
-  description: z.string().max(1000).optional(),
-  price: z.number().int().min(0, "El precio no puede ser negativo"),
-  imageUrl: publicImageUrlSchema.optional(),
-  isAvailable: z.boolean().default(true),
-  sortOrder: z.number().int().min(0).default(0),
-  preparationTimeMin: z.number().int().min(1).max(120).optional(),
-  unit: z.string().max(20).optional(),
-});
-
-export const updateMenuItemSchema = createMenuItemSchema.partial();
-
-export const createModifierGroupSchema = z.object({
-  name: z.string().min(1).max(255),
-  minSelections: z.number().int().min(0).default(0),
-  maxSelections: z.number().int().min(1).default(1),
-  isRequired: z.boolean().default(false),
-  sortOrder: z.number().int().min(0).optional(),
-});
-
-/**
- * Tùy chọn kiểu GÕ SỐ (`inputType: "number"`): nhân viên gõ con số lúc bán, VD
- * "Đường 13g". Các trường `unit/minValue/maxValue/defaultValue` chỉ có nghĩa với
- * kiểu này; kiểu `choice` bỏ trống hết và chạy y như trước.
- */
-const modifierNumericFields = {
-  inputType: z.enum(["choice", "number"]).default("choice"),
-  unit: z.string().trim().max(16).optional(),
-  minValue: z.number().finite().optional(),
-  maxValue: z.number().finite().optional(),
-  defaultValue: z.number().finite().optional(),
-};
-
-export const createModifierSchema = z.object({
-  groupId: z.string().uuid(),
-  name: z.string().min(1).max(255),
-  // Cho phép giá âm (giảm giá) — vd loại hạt rẻ hơn.
-  price: z.number().int().min(-100000000).max(100000000).default(0),
-  isAvailable: z.boolean().default(true),
-  sortOrder: z.number().int().min(0).optional(),
-  ...modifierNumericFields,
-});
-
-export const updateModifierGroupSchema = createModifierGroupSchema.partial();
-export const updateModifierSchema = z.object({
-  name: z.string().min(1).max(255).optional(),
-  price: z.number().int().min(-100000000).max(100000000).optional(),
-  isAvailable: z.boolean().optional(),
-  sortOrder: z.number().int().min(0).optional(),
-  inputType: z.enum(["choice", "number"]).optional(),
-  unit: z.string().trim().max(16).nullable().optional(),
-  minValue: z.number().finite().nullable().optional(),
-  maxValue: z.number().finite().nullable().optional(),
-  defaultValue: z.number().finite().nullable().optional(),
-});
 
 // Space validators
 export const createSpaceSchema = z.object({
@@ -223,100 +143,6 @@ export const createInvoiceSchema = z.object({
   customerDocNumber: z.string().min(8).max(20),
 });
 
-// Inventory validators
-export const createInventoryItemSchema = z.object({
-  categoryId: z.string().uuid().optional(),
-  name: z.string().min(1).max(255),
-  unit: z.string().min(1).max(50),
-  currentStock: z.number().min(0).default(0),
-  minStock: z.number().min(0).default(0),
-  costPerUnit: z.number().int().min(0).default(0),
-  /** Mã vạch nhà sản xuất. Bỏ trống thì hệ thống tự cấp mã nội bộ "TODA-0001". */
-  barcode: z.string().max(64).optional().nullable(),
-  /** 1 lần quét = bao nhiêu đơn vị nền (1 lon sữa đặc = 380 g). */
-  packSize: z.number().positive().default(1),
-  packLabel: z.string().max(50).optional().nullable(),
-});
-
-/** Xuất kho có ba lý do khác nhau — gộp chung là báo cáo hao hụt sai. */
-export const inventoryMovementTypes = [
-  "purchase",
-  "consumption",
-  "waste",
-  "adjustment",
-  "issue",
-] as const;
-
-export const createInventoryMovementSchema = z.object({
-  itemId: z.string().uuid(),
-  type: z.enum(inventoryMovementTypes),
-  /**
-   * ⚠️ CÓ DẤU với `adjustment`: kiểm kê phát hiện THIẾU thì phải ghi số âm.
-   * Các loại còn lại luôn dương (hướng cộng/trừ do `type` quyết định).
-   */
-  quantity: z.number(),
-  reference: z.string().max(255).optional(),
-  notes: z.string().max(500).optional(),
-  /** Giá nhập mỗi đơn vị nền, theo XU. */
-  unitCost: z.number().int().min(0).optional().nullable(),
-});
-
-/** Một dòng trong phiếu nhập / phiếu xuất nhiều món. */
-const stockLineSchema = z.object({
-  itemId: z.string().uuid(),
-  quantity: z.number().positive(),
-  unitCost: z.number().int().min(0).optional().nullable(),
-});
-
-export const createStockReceiptSchema = z.object({
-  lines: z.array(stockLineSchema).min(1).max(200),
-  reference: z.string().max(255).optional(),
-  notes: z.string().max(500).optional(),
-});
-
-export const createStockIssueSchema = z.object({
-  /** `adjustment` cho phép số âm nên dùng schema riêng, không dùng lại stockLineSchema. */
-  lines: z
-    .array(
-      z.object({
-        itemId: z.string().uuid(),
-        quantity: z.number(),
-      }),
-    )
-    .min(1)
-    .max(200),
-  type: z.enum(["issue", "waste", "adjustment"]),
-  /** Bắt buộc: xuất kho mà không ghi lý do thì tháng sau không ai giải thích được. */
-  reason: z.string().min(1).max(500),
-});
-
-/**
- * Kiểm kê theo SỐ ĐẾM THẬT (không phải chênh lệch). Máy chủ tự tính lệch = đếm − tồn
- * máy ngay trong transaction có khoá dòng, để đơn bán chen giữa lúc đếm không làm
- * lệch số. Người gọi (bot, trang Kho) không bao giờ phải tự trừ.
- */
-export const createStocktakeSchema = z.object({
-  lines: z
-    .array(
-      z.object({
-        itemId: z.string().uuid(),
-        /** Số đếm được, theo ĐƠN VỊ GỐC (g/ml/cái) — đã nhân pack_size ở phía gọi. */
-        counted: z.number().min(0).max(10_000_000),
-      }),
-    )
-    .min(1)
-    .max(200),
-  reason: z.string().min(1).max(500),
-});
-
-const vnDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
-
-/** Báo cáo nhập/xuất kho theo kỳ — ngày theo giờ VN. */
-export const inventoryReportQuerySchema = z.object({
-  startDate: vnDate,
-  endDate: vnDate,
-});
-
 // Report validators
 export const reportQuerySchema = z.object({
   startDate: z.string(),
@@ -328,11 +154,6 @@ export const reportQuerySchema = z.object({
 export const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
-});
-
-// ID param
-export const idParamSchema = z.object({
-  id: z.string().uuid(),
 });
 
 // Settings validators
@@ -406,23 +227,11 @@ export const paymentLedgerQuerySchema = z.object({
   q: z.string().trim().max(60).optional(),
 });
 
-export const inventoryQuerySchema = z.object({
-  categoryId: z.string().uuid().optional(),
-});
-
-export const movementQuerySchema = z.object({
-  itemId: z.string().uuid().optional(),
-});
-
 // Export types inferred from schemas
 export type LoginInput = z.infer<typeof loginSchema>;
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 export type CreateBranchInput = z.infer<typeof createBranchSchema>;
 export type UpdateBranchInput = z.infer<typeof updateBranchSchema>;
-export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
-export type CreateMenuItemInput = z.infer<typeof createMenuItemSchema>;
-export type CreateModifierGroupInput = z.infer<typeof createModifierGroupSchema>;
-export type CreateModifierInput = z.infer<typeof createModifierSchema>;
 export type CreateSpaceInput = z.infer<typeof createSpaceSchema>;
 export type UpdateSpaceInput = z.infer<typeof updateSpaceSchema>;
 export type CreateTableInput = z.infer<typeof createTableSchema>;
@@ -430,14 +239,8 @@ export type StartSessionInput = z.infer<typeof startSessionSchema>;
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
-export type CreateInventoryItemInput = z.infer<typeof createInventoryItemSchema>;
-export type CreateInventoryMovementInput = z.infer<typeof createInventoryMovementSchema>;
-export type CreateStockReceiptInput = z.infer<typeof createStockReceiptSchema>;
-export type CreateStockIssueInput = z.infer<typeof createStockIssueSchema>;
 export type ReportQueryInput = z.infer<typeof reportQuerySchema>;
 export type PaginationInput = z.infer<typeof paginationSchema>;
-export type UpdateModifierGroupInput = z.infer<typeof updateModifierGroupSchema>;
-export type UpdateModifierInput = z.infer<typeof updateModifierSchema>;
 export type UpdateOrgSettingsInput = z.infer<typeof updateOrgSettingsSchema>;
 export type UpdateBranchSettingsInput = z.infer<typeof updateBranchSettingsSchema>;
 export type OrderQueryInput = z.infer<typeof orderQuerySchema>;

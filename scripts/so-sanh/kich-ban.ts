@@ -25,6 +25,10 @@ export interface DuLieu {
   banMau: string[];
 }
 const KHONG_CO = "00000000-0000-4000-8000-000000000000";
+const ma = (n: number) => `5b5b5b5b-0000-4000-8000-00000000000${n}`;
+/** Đồ của một chi nhánh khác, dựng sẵn trong cham.ts. */
+export const LA = { chiNhanh: ma(1), dmMon: ma(2), mon: ma(3), nhom: ma(4), tuyChon: ma(5), dmKho: ma(6), kho: ma(7) };
+const TIENG_ANH = { headers: { "accept-language": "en" } };
 const ngayVN = (lui = 0) => new Date(Date.now() + 7 * 3_600_000 - lui * 86_400_000).toISOString().slice(0, 10);
 
 /** Có đường trả thẳng danh sách, có đường gói trong `data.<tên>`. */
@@ -337,6 +341,116 @@ async function kho(m: May) {
   for (const p of ["items", "alerts", "recipes", "movements", "categories"]) await m.goi(Q, "GET", `${P}/${p}`);
 }
 
+/** Mã lạ, mã của chi nhánh khác, mã hỏng, thiếu trường, và câu báo lỗi tiếng Anh. */
+async function khoTuChoi(m: May) {
+  const Q = "quanly" as const, P = "/api/inventory";
+  const { ban, nhomCua } = await thucDon(m);
+  const mon = ban.find((z: any) => nhomCua(z.id).length) ?? ban[0];
+  const tc = nhomCua(mon.id).flatMap((g: any) => g.modifiers);
+  const x = (await m.goi(Q, "POST", `${P}/items`, { name: "Hàng thử từ chối", unit: "g", currentStock: 0, barcode: null }))?.data;
+  for (const id of [KHONG_CO, LA.kho]) {
+    await m.goi(Q, "PATCH", `${P}/items/${id}`, { name: "chiếm" });
+    await m.goi(Q, "DELETE", `${P}/items/${id}`);
+    await m.goi(Q, "GET", `${P}/movements?itemId=${id}`);
+    await m.goi(Q, "POST", `${P}/movements`, { itemId: id, type: "purchase", quantity: 1 });
+    await m.goi(Q, "POST", `${P}/receipts`, { lines: [{ itemId: x?.id, quantity: 1 }, { itemId: id, quantity: 1 }] });
+    await m.goi(Q, "POST", `${P}/issues`, { type: "issue", reason: "x", lines: [{ itemId: id, quantity: 1 }] });
+    await m.goi(Q, "POST", `${P}/stocktake`, { reason: "x", lines: [{ itemId: id, counted: 1 }] });
+    await m.goi(Q, "POST", `${P}/recipes`, { menuItemId: mon.id, ingredients: [{ inventoryItemId: x?.id, quantityUsed: 1 }], modifierIngredients: [{ modifierId: tc[0]?.id, inventoryItemId: x?.id, quantityDelta: 1, replacesItemId: id }] });
+    await m.goi(Q, "POST", `${P}/bean-lots`, { modifierId: tc[0]?.id, inventoryItemId: x?.id, replacesItemId: id });
+  }
+  for (const id of [KHONG_CO, LA.dmKho]) {
+    await m.goi(Q, "PATCH", `${P}/items/${x?.id}`, { categoryId: id });
+    await m.goi(Q, "POST", `${P}/items`, { name: "x", unit: "g", categoryId: id });
+  }
+  for (const id of [KHONG_CO, LA.mon]) {
+    await m.goi(Q, "GET", `${P}/recipes/${id}`);
+    await m.goi(Q, "POST", `${P}/recipes`, { menuItemId: id, ingredients: [{ inventoryItemId: x?.id, quantityUsed: 1 }] });
+  }
+  for (const id of [KHONG_CO, LA.tuyChon]) {
+    await m.goi(Q, "POST", `${P}/recipes`, { menuItemId: mon.id, ingredients: [{ inventoryItemId: x?.id, quantityUsed: 1 }], modifierIngredients: [{ modifierId: id, inventoryItemId: x?.id, quantityDelta: 1 }] });
+    await m.goi(Q, "POST", `${P}/bean-lots`, { modifierId: id, inventoryItemId: x?.id, replacesItemId: x?.id });
+  }
+  // Mã vạch: chi nhánh khác đang giữ thì chi nhánh này vẫn dùng được; trong chi nhánh thì không.
+  await m.goi(Q, "GET", `${P}/items/lookup?code=8930009999999`);
+  await m.goi(Q, "PATCH", `${P}/items/${x?.id}`, { barcode: "8930009999999" });
+  const y = (await m.goi(Q, "POST", `${P}/items`, { name: "Hàng thử 2", unit: "g" }))?.data;
+  await m.goi(Q, "PATCH", `${P}/items/${y?.id}`, { barcode: "8930009999999" });
+  await m.goi(Q, "PATCH", `${P}/items/${x?.id}`, { barcode: "8930009999999", unit: "kg", costPerUnit: 77, packLabel: "Bao" });
+  await m.goi(Q, "GET", `${P}/items/lookup?code=${encodeURIComponent(` ${String(x?.internal_code).toLowerCase()} `)}`);
+  await m.goi(Q, "GET", `${P}/items/lookup?code=`);
+  // Giá vốn bình quân: kho rỗng, kho đang có, có và không có giá, cùng một món hai dòng trong một phiếu.
+  for (const lines of [[{ quantity: 10, unitCost: 333 }], [{ quantity: 7.333, unitCost: 1001 }], [{ quantity: 3 }], [{ quantity: 1, unitCost: 0 }, { quantity: 2.5, unitCost: 999 }], [{ quantity: 0 }]]) await m.goi(Q, "POST", `${P}/receipts`, { lines: lines.map((l) => ({ itemId: x?.id, ...l })) });
+  await m.goi(Q, "POST", `${P}/issues`, { type: "adjustment", reason: "âm kho", lines: [{ itemId: x?.id, quantity: -500 }, { itemId: x?.id, quantity: 0 }] });
+  await m.goi(Q, "POST", `${P}/receipts`, { lines: [{ itemId: x?.id, quantity: 5, unitCost: 1234 }] }); // tồn đang âm
+  await m.goi(Q, "POST", `${P}/issues`, { type: "waste", reason: "0", lines: [{ itemId: x?.id, quantity: 0 }] });
+  // Tùy chọn gõ số trừ đúng số gõ, đổi hạt, chọn đúng hạt nền.
+  await m.goi(Q, "POST", `${P}/recipes`, { menuItemId: mon.id, ingredients: [{ inventoryItemId: x?.id, quantityUsed: 18 }], modifierIngredients: [{ modifierId: tc[0]?.id, inventoryItemId: y?.id, quantityDelta: 0, replacesItemId: x?.id }, { modifierId: tc[1]?.id, inventoryItemId: x?.id, quantityDelta: 0, valueMode: "absolute" }, { modifierId: tc[1]?.id, inventoryItemId: y?.id, quantityDelta: -20 }] });
+  await m.goi(Q, "GET", `${P}/recipes/${mon.id}`);
+  for (let lan = 0; lan < 3; lan++) {
+    const d = (await m.goi("thungan", "POST", "/api/orders", { type: "takeout", items: [{ menuItemId: mon.id, quantity: 1, modifiers: chonTuyChon(nhomCua(mon.id), lan) }, { customName: "Nhập tay", customPrice: 100, quantity: 1 }] }))?.data;
+    await m.goi("thungan", "POST", "/api/payments", { orderId: d?.id, method: "cash", amount: d?.total });
+    await m.nghi();
+  }
+  await m.goi(Q, "POST", `${P}/bean-lots`, { modifierId: tc[0]?.id, inventoryItemId: y?.id, replacesItemId: x?.id });
+  await m.goi(Q, "POST", `${P}/bean-lots`, { modifierId: tc[0]?.id, inventoryItemId: x?.id, replacesItemId: x?.id });
+  await m.goi(Q, "GET", `${P}/recipes/${mon.id}`);
+  await m.goi(Q, "GET", `${P}/report?startDate=${ngayVN(0)}&endDate=${ngayVN(3)}`);
+  await m.goi(Q, "GET", `${P}/report?startDate=x&endDate=y`);
+  await m.goi(Q, "POST", `${P}/categories`, { name: "" });
+  await m.goi(Q, "PATCH", `${P}/items/khong-phai-ma`, { name: "x" });
+  await m.goi(Q, "DELETE", `${P}/items/${KHONG_CO}`, undefined, TIENG_ANH);
+  await m.goi(Q, "DELETE", `${P}/items/${x?.id}`, undefined, TIENG_ANH);
+  await m.goi(Q, "GET", `${P}/items`, undefined, { headers: { "x-branch-id": "" } });
+  await m.goi("admin", "GET", `${P}/items`, undefined, { headers: { "x-branch-id": LA.chiNhanh } });
+  await m.goi("admin", "GET", `${P}/movements`, undefined, { headers: { "x-branch-id": LA.chiNhanh } });
+  for (const p of ["items", "alerts", "movements", "bean-lots"]) await m.goi(Q, "GET", `${P}/${p}`);
+}
+
+async function thucDonTuChoi(m: May) {
+  const Q = "quanly" as const, P = "/api/menu";
+  const { ban } = await thucDon(m);
+  const g = (await m.goi(Q, "POST", `${P}/modifier-groups`, { name: "Nhóm từ chối", sortOrder: 40 }))?.data;
+  await m.goi(Q, "POST", `${P}/modifier-groups`, { name: "" });
+  await m.goi(Q, "POST", `${P}/modifier-groups`, { name: "Tự xếp cuối" });
+  const t = (await m.goi(Q, "POST", `${P}/modifiers`, { groupId: g?.id, name: "Đủ trường", price: 5, isAvailable: false, sortOrder: 7, inputType: "number", unit: " ml ", minValue: 0, maxValue: 0.125, defaultValue: 0 }))?.data;
+  await m.goi(Q, "PATCH", `${P}/modifiers/${t?.id}`, { inputType: "choice", unit: null, minValue: null, maxValue: null, defaultValue: null, name: "Bỏ số" });
+  await m.goi(Q, "PATCH", `${P}/modifiers/${t?.id}`, {});
+  await m.goi(Q, "PATCH", `${P}/modifier-groups/${g?.id}`, { minSelections: 0, maxSelections: 3, isRequired: false });
+  await m.goi(Q, "PATCH", `${P}/modifier-groups/${g?.id}`, {});
+  const mon = ban[0].id;
+  for (const [monX, nhomX, tcX, dmX] of [[KHONG_CO, KHONG_CO, KHONG_CO, KHONG_CO], [LA.mon, LA.nhom, LA.tuyChon, LA.dmMon]] as const) {
+    await m.goi(Q, "PATCH", `${P}/items/${monX}`, { name: "chiếm" });
+    await m.goi(Q, "DELETE", `${P}/items/${monX}`);
+    await m.goi(Q, "GET", `${P}/items/${monX}/modifier-groups`);
+    await m.goi(Q, "GET", `${P}/items?categoryId=${dmX}`);
+    await m.goi(Q, "POST", `${P}/items`, { categoryId: dmX, name: "x", price: 1 });
+    await m.goi(Q, "PATCH", `${P}/categories/${dmX}`, { name: "chiếm" });
+    await m.goi(Q, "DELETE", `${P}/categories/${dmX}`);
+    await m.goi(Q, "PATCH", `${P}/modifier-groups/${nhomX}`, { name: "chiếm" });
+    await m.goi(Q, "DELETE", `${P}/modifier-groups/${nhomX}`);
+    await m.goi(Q, "POST", `${P}/modifiers`, { groupId: nhomX, name: "x" });
+    await m.goi(Q, "PATCH", `${P}/modifiers/${tcX}`, { name: "chiếm" });
+    await m.goi(Q, "DELETE", `${P}/modifiers/${tcX}`);
+    await m.goi(Q, "POST", `${P}/items/${mon}/modifier-groups`, { groupId: nhomX });
+    await m.goi(Q, "POST", `${P}/items/${monX}/modifier-groups`, { groupId: g?.id });
+    await m.goi(Q, "DELETE", `${P}/items/${mon}/modifier-groups/${nhomX}`);
+    await m.goi(Q, "DELETE", `${P}/items/${monX}/modifier-groups/${g?.id}`);
+  }
+  await m.goi(Q, "DELETE", `${P}/items/${mon}/modifier-groups/${g?.id}`); // chưa gắn
+  await m.goi(Q, "DELETE", `${P}/items/${mon}/modifier-groups/khong-phai-ma`);
+  await m.goi(Q, "GET", `${P}/items?categoryId=khong-phai-ma`);
+  await m.goi(Q, "DELETE", `${P}/modifiers/khong-phai-ma`);
+  await m.goi(Q, "DELETE", `${P}/modifiers/${KHONG_CO}`, undefined, TIENG_ANH);
+  await m.goi(Q, "DELETE", `${P}/modifiers/${t?.id}`, undefined, TIENG_ANH);
+  await m.goi(Q, "DELETE", `${P}/modifier-groups/${g?.id}`, undefined, TIENG_ANH);
+  await m.goi(Q, "DELETE", `${P}/categories/${ban[0].category_id}`); // nhóm đang có món đã bán
+  for (const p of ["categories", "items", "modifier-groups", "item-modifier-groups"]) {
+    await m.goi("admin", "GET", `${P}/${p}`, undefined, { headers: { "x-branch-id": LA.chiNhanh } });
+    await m.goi(Q, "GET", `${P}/${p}`, undefined, { headers: { "x-branch-id": LA.chiNhanh } });
+  }
+}
+
 async function suaThucDon(m: May) {
   const Q = "quanly" as const, P = "/api/menu";
   const { ban, nhomCua } = await thucDon(m);
@@ -489,6 +603,6 @@ async function quetQuyen(m: May) {
 
 export const KICH_BAN: [string, (m: May) => Promise<void>][] = [
   ["Đọc mọi trang", docHet], ["Đọc chi tiết", docSau], ["Mở ca", moCa], ["Giá từng món", bangGia], ["Bấm lại đơn cũ", bamLaiDonCu],
-  ["Bàn ăn", banAn], ["Tính tiền", tien], ["In phiếu", inPhieu], ["Hủy đơn", huyDon], ["Kho", kho], ["Thực đơn", suaThucDon],
+  ["Bàn ăn", banAn], ["Tính tiền", tien], ["In phiếu", inPhieu], ["Hủy đơn", huyDon], ["Kho", kho], ["Kho, bị từ chối", khoTuChoi], ["Thực đơn", suaThucDon], ["Thực đơn, bị từ chối", thucDonTuChoi],
   ["Sơ đồ bàn", soDoBan], ["Nhân viên, đăng nhập", nhanVien], ["Cài đặt", caiDat], ["Ảnh, loa", linhTinh], ["Đóng ca, báo cáo", dongCa], ["Quyền từng vai", quetQuyen],
 ];

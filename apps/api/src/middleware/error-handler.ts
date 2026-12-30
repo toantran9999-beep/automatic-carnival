@@ -80,14 +80,6 @@ export const errorHandler: ErrorHandler = (err, c) => {
       400,
     );
   }
-  if (err.name === "InventoryItemNotFoundError") {
-    const isKey = err.message in translations.vi;
-    const msg = isKey ? t(c, err.message as any) : err.message;
-    return c.json(
-      { success: false, error: { code: "NOT_FOUND", message: msg } },
-      404,
-    );
-  }
 
   // Unhandled errors
   logger.error("Unhandled error", { error: err.message, stack: err.stack });

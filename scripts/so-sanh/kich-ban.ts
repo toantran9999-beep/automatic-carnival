@@ -5,13 +5,15 @@
  * Quy tắc: chọn món/bàn phải theo thứ tự cố định, đừng dùng Math.random; thao tác nào hỏng
  * cũng cứ gọi tiếp, vì câu báo lỗi cũng được đem ra so.
  */
-export type Vai = "admin" | "quanly" | "thungan" | "phucvu" | "bep" | "khach_la";
+export type Vai = "admin" | "quanly" | "thungan" | "phucvu" | "bep" | "khach_la" | "chu_he_thong" | "khach_qr" | "het_gio";
 export interface May {
   chiNhanh: string;
   dulieu: DuLieu;
-  goi(vai: Vai, method: string, path: string, body?: any, them?: { headers?: Record<string, string>; form?: FormData }): Promise<any>;
+  goi(vai: Vai, method: string, path: string, body?: any, them?: { headers?: Record<string, string>; form?: FormData; /** Thân gửi nguyên văn, để thử JSON hỏng. */ tho?: string }): Promise<any>;
   /** Chờ việc chạy nền (trừ kho, đẩy tin cho quầy) xong. */
   nghi(ms?: number): Promise<void>;
+  /** Chờ tới khi mọi đơn vừa đặt đều quá mốc "phiếu còn đang chạy ra" (45 giây). */
+  choQuaMocIn(): Promise<void>;
 }
 export interface DuLieu {
   cacDuong: { method: string; path: string }[];
@@ -566,19 +568,124 @@ async function caiDat(m: May) {
   await m.goi("admin", "GET", "/api/branches");
 }
 
+/** Chi nhánh và cài đặt: thiếu chi nhánh, mã lạ, từng ô một, câu tiếng Anh, khoá bí mật không được rơi. */
+async function chiNhanhKy(m: May) {
+  const khongCN = { headers: { "x-branch-id": "" } };
+  const cnLa = { headers: { "x-branch-id": KHONG_CO } };
+  // Đầy đủ mọi ô, tối thiểu, rồi từng kiểu sai.
+  const day = { name: "Đủ Ô", slug: "du-o", address: "3 Đường", phone: "0922", timezone: "Asia/Bangkok", currency: "THB", taxRate: 0, settings: { print_mode: "per_item", payment: { sepay: { enabled: true, webhook_secret: "mat-a" }, momo: { enabled: true, secret_key: "mat-b" } } } };
+  const a = (await m.goi("admin", "POST", "/api/branches", day))?.data;
+  const b = (await m.goi("chu_he_thong", "POST", "/api/branches", { name: "Tối thiểu", slug: "toi-thieu" }))?.data;
+  await m.goi("admin", "POST", "/api/branches", { ...day, name: "Trùng tiếng Anh" }, TIENG_ANH);
+  await m.goi("quanly", "POST", "/api/branches", { name: "Leo quyền", slug: "leo" });
+  for (const x of [{}, { name: "x", slug: "ok" }, { name: "Ok", slug: "A B" }, { name: "Ok", slug: "ok", currency: "VNDD" }, { name: "Ok", slug: "ok", taxRate: 1.5 }, { name: "Ok", slug: "ok", taxRate: -1 }, { name: "Ok", slug: "ok", phone: "0".repeat(21) }, { name: "Ok", slug: "ok", settings: "chu" }]) await m.goi("admin", "POST", "/api/branches", x);
+  for (const x of [{ name: "Đổi Tên" }, { slug: "du-o-2" }, { address: "4 Đường" }, { phone: "0933" }, { timezone: "Asia/Ho_Chi_Minh" }, { currency: "VND" }, { taxRate: 500 }, { settings: { payment: { sepay: { webhook_secret: "mat-moi", webhook_secret_set: true }, momo: { secret_key: "" } } } }, { settings: {} }, {}, { slug: "toi-thieu" }, { taxRate: 10001 }]) await m.goi("admin", "PATCH", `/api/branches/${a?.id}`, x);
+  await m.goi("quanly", "PATCH", `/api/branches/${b?.id}`, { phone: "0944" });
+  await m.goi("thungan", "PATCH", `/api/branches/${b?.id}`, { phone: "0955" });
+  for (const id of [KHONG_CO, "khong-phai-ma", LA.chiNhanh]) for (const h of [undefined, TIENG_ANH]) {
+    await m.goi("admin", "GET", `/api/branches/${id}`, undefined, h);
+    await m.goi("admin", "PATCH", `/api/branches/${id}`, { address: "5 Đường", settings: { la: 1 } }, h);
+  }
+  for (const v of ["chu_he_thong", "quanly", "thungan", "phucvu", "bep", "khach_qr"] as Vai[]) await m.goi(v, "GET", "/api/branches");
+  await m.goi("admin", "GET", "/api/branches", undefined, khongCN);
+
+  // Cài đặt của quán và của chi nhánh.
+  for (const x of [{ name: "Chỉ Tên" }, { logoUrl: null }, { settings: { mau: "xanh" } }, { logoUrl: "javascript:1" }, { name: "x" }, {}]) await m.goi("admin", "PATCH", "/api/settings/org", x);
+  for (const v of ["thungan", "khach_qr", "chu_he_thong"] as Vai[]) for (const p of ["org", "branch"]) await m.goi(v, "GET", `/api/settings/${p}`);
+  for (const h of [khongCN, cnLa, { headers: { ...khongCN.headers, ...TIENG_ANH.headers } }, { headers: { ...cnLa.headers, ...TIENG_ANH.headers } }]) {
+    await m.goi("admin", "GET", "/api/settings/branch", undefined, h);
+    await m.goi("admin", "PATCH", "/api/settings/branch", { name: "Không đâu", hidePosNav: true, settings: { la: 1 } }, h);
+    await m.goi("quanly", "GET", "/api/settings/branch", undefined, h);
+  }
+  await m.goi("admin", "GET", `/api/settings/branch?branchId=${a?.id}`, undefined, khongCN);
+  await m.goi("quanly", "GET", `/api/settings/branch?branchId=${a?.id}`, undefined, khongCN);
+  const taiA = { headers: { "x-branch-id": a?.id ?? KHONG_CO } };
+  for (const x of [
+    { name: "Tên Qua Cài Đặt" }, { address: "6 Đường" }, { phone: "0966" }, { taxRate: 0 }, { timezone: "UTC" }, { currency: "USD" },
+    { inventoryEnabled: true }, { printMode: "combined" }, { printDriver: "rawbt_intent" }, { hidePosNav: false }, { showBestSellers: true }, { bestSellersLimit: 30 }, { bestSellersDays: 365 }, { autoPrintReceiptOnPaid: true }, { receipt: { header: "A" } },
+    { settings: { rieng: 1, receipt: { header: "B" }, payment: { momo: { enabled: true, secret_key: "mat-c" } } }, hidePosNav: true, receipt: { header: "C" } }, // ghép hai nguồn cùng lúc
+    { settings: { payment: { momo: { enabled: false } } }, printMode: "per_item" }, { settings: {} },
+    { printMode: "la" }, { printDriver: "la" }, { bestSellersDays: 0 }, { bestSellersLimit: 31 }, { inventoryEnabled: "true" }, { settings: [] },
+  ]) await m.goi("admin", "PATCH", "/api/settings/branch", x, taiA);
+  await m.goi("admin", "GET", "/api/settings/branch", undefined, taiA);
+}
+
+/** Báo cáo: phạm vi một chi nhánh hay cả quán, thiếu ngày, ngày lạ, số lượng món muốn xem. */
+async function baoCaoKy(m: May) {
+  const [a, b] = [ngayVN(0), ngayVN(10)];
+  const khoang = `startDate=${b}&endDate=${a}`;
+  const DUONG = ["dashboard", "overview", `sales?${khoang}`, `export?${khoang}`, `top-items?${khoang}`];
+  const cau = (p: string, q: string) => `/api/reports/${p}${p.includes("?") ? "&" : "?"}${q}`;
+  for (const p of DUONG) {
+    for (const h of [{ "x-branch-id": "" }, { "x-branch-id": "", "accept-language": "en" }, { "x-branch-id": KHONG_CO }, { "x-branch-id": LA.chiNhanh }]) for (const v of ["admin", "quanly"] as Vai[]) await m.goi(v, "GET", `/api/reports/${p}`, undefined, { headers: h as any });
+    for (const v of ["chu_he_thong", "admin", "quanly"] as Vai[]) {
+      await m.goi(v, "GET", cau(p, "allBranches=true"));
+      await m.goi(v, "GET", cau(p, "allBranches=1"));
+    }
+    await m.goi("admin", "GET", cau(p, "allBranches=true"), undefined, { headers: { "x-branch-id": "" } });
+    await m.goi("admin", "GET", cau(p, `branchId=${LA.chiNhanh}`), undefined, { headers: { "x-branch-id": "" } });
+    await m.goi("admin", "GET", cau(p, "branchId=khong-phai-ma"));
+    await m.goi("khach_qr", "GET", `/api/reports/${p}`);
+  }
+  for (const n of ["1", "3", "50", "51", "0", "-2", "abc", "2.9", ""]) await m.goi("admin", "GET", `/api/reports/top-items?${khoang}&limit=${n}`);
+  for (const k of ["sales", "export", "top-items"]) for (const q of ["", `?startDate=${a}`, `?endDate=${a}`, "?startDate=&endDate=", "?startDate=hom-qua&endDate=hom-nay", `?startDate=${ngayVN(400)}&endDate=${a}`, "?startDate=2020-01-01&endDate=2020-01-31", "?startDate=2026-02-30&endDate=2026-03-01"]) await m.goi("admin", "GET", `/api/reports/${k}${q}`);
+}
+
 const ANH = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 async function linhTinh(m: May) {
-  const anh = (type: string, loai: string, bytes: Uint8Array = ANH) => {
+  const anh = (type: string, loai?: string, bytes: Uint8Array = ANH) => {
     const f = new FormData();
     f.append("file", new File([bytes as any], "a", { type }));
-    f.append("type", loai);
+    if (loai !== undefined) f.append("type", loai);
     return f;
   };
-  for (const form of [anh("image/png", "menu"), anh("image/png", "la"), anh("text/plain", "menu"), new FormData()]) await m.goi("quanly", "POST", "/api/uploads", undefined, { form });
+  const chuThayTep = new FormData();
+  chuThayTep.append("file", "chỉ là chữ");
+  const MB5 = 5 * 1024 * 1024;
+  for (const form of [
+    anh("image/png", "menu"), anh("image/png", "logo"), anh("image/png", "category"), anh("image/png"), anh("image/png", ""), anh("image/jpeg", "menu"), anh("image/webp", "menu"), anh("image/gif", "menu"), // tệp không khớp kiểu khai vẫn phải lưu được
+    anh("image/png", "la"), anh("text/plain", "menu"), anh("image/svg+xml", "menu"), anh("", "menu"), new FormData(), chuThayTep,
+    anh("image/gif", "menu", new Uint8Array(MB5)), anh("image/gif", "la", new Uint8Array(MB5 + 1)), anh("text/plain", "la", new Uint8Array(MB5 + 1)), anh("image/png", "menu", new Uint8Array(100)), // vừa khít 5MB, quá 1 byte, sai nhiều thứ một lúc, ảnh hỏng
+  ]) await m.goi("quanly", "POST", "/api/uploads", undefined, { form });
+  for (const form of [anh("image/png", "la"), anh("text/plain"), new FormData(), anh("image/gif", "menu", new Uint8Array(MB5 + 1))]) await m.goi("quanly", "POST", "/api/uploads", undefined, { form, ...TIENG_ANH });
+  await m.goi("thungan", "POST", "/api/uploads", undefined, { form: anh("image/png", "menu") });
+  await m.goi("khach_la", "POST", "/api/uploads", undefined, { form: anh("image/png", "menu") });
+  await m.goi("admin", "POST", "/api/uploads", { file: "json" });
   await m.goi("quanly", "POST", "/api/ai-images/menu-item", { name: "Cà phê đá" });
   for (const text of ["", "x".repeat(2000), "<b>", "Bàn ba."]) await m.goi("thungan", "POST", "/api/tts/speak", { text, voice: "nam" });
   await m.goi("thungan", "POST", "/api/perf", { samples: [{ name: "mo-ban", ms: 12, longTasks: 0, longMs: 0 }] });
   await m.goi("thungan", "POST", "/api/perf", { samples: [] });
+}
+
+/** Lớp vỏ quanh mọi đường: trình duyệt hỏi trước (CORS), vé, chi nhánh, chặn bấm dồn, JSON hỏng. */
+async function khung(m: May) {
+  for (const Origin of ["http://web.so-sanh", "http://may-khac.so-sanh", "http://ke-la.test", ""]) {
+    await m.goi("khach_la", "OPTIONS", "/api/orders", undefined, { headers: { Origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type,x-branch-id,x-orders-gate" } });
+    await m.goi("admin", "GET", "/api/branches", undefined, { headers: { Origin } });
+    await m.goi("khach_la", "GET", "/khong-co", undefined, { headers: { Origin } });
+  }
+  for (const [method, p] of [["GET", "/ws"], ["GET", "/ws/"], ["GET", "/ws?x=1"], ["POST", "/health"], ["HEAD", "/health"], ["DELETE", "/api/branches"], ["GET", "/api"], ["GET", "/api/branches/"]]) await m.goi("admin", method!, p!);
+  for (const tho of ["{", "", "[]", "null", '"chu"', '{"name":']) {
+    await m.goi("admin", "POST", "/api/branches", undefined, { tho });
+    await m.goi("quanly", "PATCH", "/api/settings/branch", undefined, { tho, ...TIENG_ANH });
+  }
+  for (const Authorization of ["Bearer ", "Bearer sai", "bearer x", "Basic x"]) for (const h of [{}, TIENG_ANH.headers]) await m.goi("khach_la", "GET", "/api/branches", undefined, { headers: { Authorization, ...h } });
+  await m.goi("het_gio", "GET", "/api/branches");
+  await m.goi("khach_la", "GET", "/api/branches", undefined, TIENG_ANH);
+  // Chi nhánh lấy từ dòng đầu, rồi tới đường dẫn; nhân viên không được sang chi nhánh khác.
+  for (const v of ["thungan", "quanly", "admin", "chu_he_thong", "khach_qr"] as Vai[]) for (const [cn, q] of [["", ""], ["", m.chiNhanh], ["", LA.chiNhanh], [LA.chiNhanh, ""], [LA.chiNhanh, m.chiNhanh], [m.chiNhanh, LA.chiNhanh]]) for (const p of ["/api/spaces", "/api/menu/categories"])
+    await m.goi(v, "GET", `${p}${q ? `?branchId=${q}` : ""}`, undefined, { headers: { "x-branch-id": cn! } });
+  await m.goi("thungan", "GET", "/api/spaces", undefined, { headers: { "x-branch-id": LA.chiNhanh, ...TIENG_ANH.headers } });
+  // Bấm dồn từ một địa chỉ: quá 100 lượt/phút thì chặn; đăng nhập 20 lượt; đếm theo địa chỉ CUỐI, địa chỉ đầu là tự khai.
+  const tu = (ip: string, rieng = "") => ({ headers: { "x-forwarded-for": ip, ...(rieng ? { "x-real-ip": rieng } : {}) } });
+  for (let i = 0; i < 103; i++) await m.goi("khach_la", "GET", "/health", undefined, tu(`${i}.1.1.1, 9.9.9.1`));
+  await m.goi("khach_la", "GET", "/health", undefined, tu("9.9.9.1, 9.9.9.2"));
+  await m.goi("khach_la", "GET", "/health", undefined, tu(" 9.9.9.3 , , "));
+  await m.goi("khach_la", "GET", "/health", undefined, tu("", "9.9.9.4"));
+  for (let i = 0; i < 2; i++) await m.goi("khach_la", "GET", "/health", undefined, tu(""));
+  for (let i = 0; i < 23; i++) await m.goi("khach_la", "POST", "/api/auth/refresh", {}, tu("9.9.9.5"));
+  await m.goi("thungan", "GET", "/api/tts/voices", undefined, tu("9.9.9.6"));
+  await m.goi("thungan", "POST", "/api/settings/orders-gate/verify", { code: "1111" }, tu("9.9.9.7"));
 }
 
 async function dongCa(m: May) {
@@ -588,6 +695,7 @@ async function dongCa(m: May) {
   await m.goi("thungan", "POST", "/api/shifts/close", { closingCash: 77_700_000, note: "đếm tay" });
   await m.goi("thungan", "POST", "/api/shifts/close", { closingCash: 0 });
   await m.goi("thungan", "GET", "/api/shifts/history?limit=3");
+  await m.choQuaMocIn();
   // Đọc lại mọi báo cáo sau một ngày bán giả: chỗ này lộ hết sai số cộng dồn.
   await docHet(m);
 }
@@ -604,5 +712,5 @@ async function quetQuyen(m: May) {
 export const KICH_BAN: [string, (m: May) => Promise<void>][] = [
   ["Đọc mọi trang", docHet], ["Đọc chi tiết", docSau], ["Mở ca", moCa], ["Giá từng món", bangGia], ["Bấm lại đơn cũ", bamLaiDonCu],
   ["Bàn ăn", banAn], ["Tính tiền", tien], ["In phiếu", inPhieu], ["Hủy đơn", huyDon], ["Kho", kho], ["Kho, bị từ chối", khoTuChoi], ["Thực đơn", suaThucDon], ["Thực đơn, bị từ chối", thucDonTuChoi],
-  ["Sơ đồ bàn", soDoBan], ["Nhân viên, đăng nhập", nhanVien], ["Cài đặt", caiDat], ["Ảnh, loa", linhTinh], ["Đóng ca, báo cáo", dongCa], ["Quyền từng vai", quetQuyen],
+  ["Sơ đồ bàn", soDoBan], ["Nhân viên, đăng nhập", nhanVien], ["Cài đặt", caiDat], ["Chi nhánh, cài đặt, thử kỹ", chiNhanhKy], ["Ảnh, loa", linhTinh], ["Đóng ca, báo cáo", dongCa], ["Báo cáo, thử kỹ", baoCaoKy], ["Quyền từng vai", quetQuyen], ["Lớp vỏ máy chủ", khung],
 ];

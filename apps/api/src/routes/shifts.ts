@@ -10,7 +10,7 @@ import { authMiddleware } from "../middleware/auth.js";
 import { tenantMiddleware, requireBranch } from "../middleware/tenant.js";
 import { requirePermission, blockLiveOps } from "../middleware/rbac.js";
 import { wsManager } from "../ws/manager.js";
-import { peruStartOfDay } from "../lib/timezone.js";
+import { vnDayStart } from "../lib/timezone.js";
 
 const shifts = new Hono<AppEnv>();
 
@@ -85,7 +85,7 @@ async function computeSummary(branchId: string, openedAt: Date): Promise<ShiftSu
  * KHÔNG dùng để đối soát tiền mặt (việc đó vẫn theo đúng khoảng thời gian ca).
  */
 async function computeDaySummary(branchId: string, openedAt: Date) {
-  const dayStart = peruStartOfDay(openedAt);
+  const dayStart = vnDayStart(openedAt);
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
 
   const [orderStats] = await db

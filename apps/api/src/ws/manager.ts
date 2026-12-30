@@ -1,99 +1,72 @@
-import { redis, createSubscriber } from "../lib/redis.js";
+import { createSubscriber, redis } from "../lib/redis.js";
 import { logger } from "../lib/logger.js";
 
-export interface WsClient {
-  ws: any;
-  rooms: Set<string>;
-  userId?: string;
-  sessionId?: string;
+/** Phần của websocket mà ở đây cần tới. */
+export interface Socket {
+  readyState: number;
+  send(message: string): unknown;
 }
 
+const OPEN = 1;
+
+/**
+ * Chuyển tin tới đúng các máy đang nối. Mỗi máy nghe vài "phòng" (`branch:<mã>`,
+ * `table:<mã>`…), mỗi phòng là một kênh Redis cùng tên: máy chủ gửi tin lên Redis, nghe lại
+ * từ Redis rồi mới phát cho các máy trong phòng.
+ */
 export class WebSocketManager {
-  private clients = new Map<string, WsClient>();
-  private rooms = new Map<string, Set<string>>();
-  private subscriber;
+  private sockets = new Map<string, Socket>();
+  private members = new Map<string, Set<string>>();
+  private subscriber = createSubscriber();
 
   constructor() {
-    this.subscriber = createSubscriber();
-    this.setupSubscriber();
+    this.subscriber.on("message", (room, message) => this.deliver(room, message));
   }
 
-  private setupSubscriber() {
-    this.subscriber.on("message", (channel: string, message: string) => {
-      this.broadcastToRoom(channel, message);
-    });
-  }
-
-  getClient(id: string): WsClient | undefined {
-    return this.clients.get(id);
-  }
-
-  addClient(id: string, ws: any, userId?: string, sessionId?: string) {
-    this.clients.set(id, { ws, rooms: new Set(), userId, sessionId });
+  addClient(id: string, socket: Socket) {
+    this.sockets.set(id, socket);
   }
 
   removeClient(id: string) {
-    const client = this.clients.get(id);
-    if (client) {
-      for (const room of client.rooms) {
-        this.leaveRoom(id, room);
-      }
-      this.clients.delete(id);
+    this.sockets.delete(id);
+    for (const [room, ids] of this.members) {
+      if (!ids.delete(id) || ids.size > 0) continue;
+      this.members.delete(room);
+      this.subscriber.unsubscribe(room).catch((err) => this.warn("unsubscribe", room, err));
     }
   }
 
-  async joinRoom(clientId: string, room: string) {
-    const client = this.clients.get(clientId);
-    if (!client) return;
-
-    client.rooms.add(room);
-
-    if (!this.rooms.has(room)) {
-      this.rooms.set(room, new Set());
-      await this.subscriber.subscribe(room);
+  async joinRoom(id: string, room: string) {
+    if (!this.sockets.has(id)) return; // máy đã thoát trong lúc chờ kiểm vé
+    const ids = this.members.get(room);
+    if (ids) {
+      ids.add(id);
+      return;
     }
-    this.rooms.get(room)!.add(clientId);
+    this.members.set(room, new Set([id]));
+    await this.subscriber.subscribe(room);
   }
 
-  async leaveRoom(clientId: string, room: string) {
-    const client = this.clients.get(clientId);
-    if (client) client.rooms.delete(room);
-
-    const roomClients = this.rooms.get(room);
-    if (roomClients) {
-      roomClients.delete(clientId);
-      if (roomClients.size === 0) {
-        this.rooms.delete(room);
-        await this.subscriber.unsubscribe(room);
-      }
-    }
-  }
-
-  private broadcastToRoom(room: string, message: string) {
-    const roomClients = this.rooms.get(room);
-    if (!roomClients) return;
-
-    for (const clientId of roomClients) {
-      const client = this.clients.get(clientId);
-      if (client?.ws?.readyState === 1) {
-        client.ws.send(message);
-      }
-    }
-  }
-
+  /** Không bao giờ ném lỗi: mất Redis thì phát thẳng cho các máy đang nối vào đây. */
   async publish(room: string, data: object) {
-    const payload = JSON.stringify(data);
+    const message = JSON.stringify(data);
     try {
-      await redis.publish(room, payload);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Unknown Redis publish error";
-      logger.error("WebSocket publish failed, falling back to local broadcast", {
-        room,
-        error: message,
-      });
-      // Keep event delivery best-effort even when Redis is unavailable.
-      this.broadcastToRoom(room, payload);
+      await redis.publish(room, message);
+    } catch (err) {
+      this.warn("publish", room, err);
+      this.deliver(room, message);
     }
+  }
+
+  private deliver(room: string, message: string) {
+    for (const id of this.members.get(room) ?? []) {
+      const socket = this.sockets.get(id);
+      if (socket?.readyState === OPEN) socket.send(message);
+    }
+  }
+
+  private warn(action: string, room: string, err: unknown) {
+    logger.error(`WebSocket ${action} failed`, { room, error: err instanceof Error ? err.message : String(err) });
   }
 }
 

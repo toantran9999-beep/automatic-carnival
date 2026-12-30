@@ -1,71 +1,46 @@
+import type { CustomerJwtPayload, JwtPayload } from "@restai/types";
 import { verifyAccessToken } from "../lib/jwt.js";
-import type { WebSocketManager } from "./manager.js";
+import type { Socket, WebSocketManager } from "./manager.js";
 
-export async function handleWsMessage(
-  ws: any,
-  rawMessage: string,
-  manager: WebSocketManager,
-) {
-  let data: any;
+/** Vé này được nghe những phòng nào. Máy khách không tự chọn được phòng. */
+function roomsFor(user: JwtPayload | CustomerJwtPayload): string[] {
+  if (user.role === "customer") {
+    const guest = user as CustomerJwtPayload;
+    return [`branch:${guest.branch}`, `table:${guest.table}`, `session:${guest.sub}`];
+  }
+  return ((user as JwtPayload).branches ?? []).map((id) => `branch:${id}`);
+}
+
+/** Tin từ máy quầy gửi lên. Chỉ có hai việc: đưa vé để bắt đầu nghe, và "ping" để biết còn nối. */
+export async function handleWsMessage(clientId: string, socket: Socket, raw: string, manager: WebSocketManager) {
+  const reply = (message: object) => socket.send(JSON.stringify(message));
+  const refuse = (message: string) => reply({ type: "error", message });
+
+  let data: { type?: unknown; token?: string } | null;
   try {
-    data = JSON.parse(rawMessage);
+    data = JSON.parse(raw);
   } catch {
-    ws.send(JSON.stringify({ type: "error", message: "Invalid JSON" }));
-    return;
+    return refuse("Invalid JSON");
   }
 
-  const clientId = (ws.data as any)?.id;
-
-  switch (data.type) {
+  switch (data?.type) {
+    case "ping":
+      return reply({ type: "pong", timestamp: Date.now() });
     case "auth": {
-      if (!data.token) {
-        ws.send(JSON.stringify({ type: "error", message: "Token required" }));
-        return;
-      }
-
+      if (!data.token) return refuse("Token required");
       try {
-        const payload: any = await verifyAccessToken(data.token);
-        // Associate user with client
-        const client = manager.getClient(clientId);
-        if (client) {
-          client.userId = payload.sub;
-          client.sessionId = payload.sub;
-        }
-
-        // Auto-join relevant rooms based on role
-        if (payload.role === "customer") {
-          await manager.joinRoom(clientId, `branch:${payload.branch}`);
-          await manager.joinRoom(clientId, `table:${payload.table}`);
-          await manager.joinRoom(clientId, `session:${payload.sub}`);
-        } else if (payload.branches) {
-          for (const branchId of payload.branches) {
-            await manager.joinRoom(clientId, `branch:${branchId}`);
-          }
-        }
-
-        ws.send(JSON.stringify({ type: "auth:success", userId: payload.sub, timestamp: Date.now() }));
+        const user = (await verifyAccessToken(data.token)) as unknown as JwtPayload | CustomerJwtPayload;
+        for (const room of roomsFor(user)) await manager.joinRoom(clientId, room);
+        return reply({ type: "auth:success", userId: user.sub, timestamp: Date.now() });
       } catch {
-        ws.send(JSON.stringify({ type: "auth:error", message: "Invalid token", timestamp: Date.now() }));
+        return reply({ type: "auth:error", message: "Invalid token", timestamp: Date.now() });
       }
-      break;
     }
-
-    case "join": {
-      ws.send(JSON.stringify({ type: "error", message: "Rooms are assigned automatically on auth" }));
-      break;
-    }
-
-    case "leave": {
-      ws.send(JSON.stringify({ type: "error", message: "Room management is automatic" }));
-      break;
-    }
-
-    case "ping": {
-      ws.send(JSON.stringify({ type: "pong", timestamp: Date.now() }));
-      break;
-    }
-
+    case "join":
+      return refuse("Rooms are assigned automatically on auth");
+    case "leave":
+      return refuse("Room management is automatic");
     default:
-      ws.send(JSON.stringify({ type: "error", message: `Unknown type: ${data.type}` }));
+      return refuse(`Unknown type: ${data?.type}`);
   }
 }

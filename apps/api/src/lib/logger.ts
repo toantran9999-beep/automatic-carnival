@@ -1,29 +1,19 @@
-type LogLevel = "debug" | "info" | "warn" | "error";
+/** Nhật ký máy chủ: mỗi dòng một JSON, xem bằng `docker logs`. Mức thấp nhất được ghi đặt ở LOG_LEVEL. */
+const LEVELS = ["debug", "info", "warn", "error"] as const;
+type Level = (typeof LEVELS)[number];
+type Details = Record<string, unknown>;
 
-const LEVELS: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
+const lowest = LEVELS.indexOf((process.env.LOG_LEVEL || "info") as Level);
 
-const LOG_LEVEL = (process.env.LOG_LEVEL as LogLevel) || "info";
-
-function log(level: LogLevel, message: string, context?: Record<string, unknown>) {
-  if (LEVELS[level] < LEVELS[LOG_LEVEL]) return;
-
-  const entry = {
-    timestamp: new Date().toISOString(),
-    level,
-    message,
-    ...context,
-  };
-
-  if (level === "error") {
-    console.error(JSON.stringify(entry));
-  } else {
-    console.log(JSON.stringify(entry));
-  }
-}
+const writer = (level: Level) => (message: string, details?: Details) => {
+  if (LEVELS.indexOf(level) < lowest) return;
+  const line = JSON.stringify({ timestamp: new Date().toISOString(), level, message, ...details });
+  (level === "error" ? console.error : console.log)(line);
+};
 
 export const logger = {
-  debug: (msg: string, ctx?: Record<string, unknown>) => log("debug", msg, ctx),
-  info: (msg: string, ctx?: Record<string, unknown>) => log("info", msg, ctx),
-  warn: (msg: string, ctx?: Record<string, unknown>) => log("warn", msg, ctx),
-  error: (msg: string, ctx?: Record<string, unknown>) => log("error", msg, ctx),
+  debug: writer("debug"),
+  info: writer("info"),
+  warn: writer("warn"),
+  error: writer("error"),
 };

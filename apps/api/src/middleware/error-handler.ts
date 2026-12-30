@@ -1,98 +1,45 @@
-import type { ErrorHandler } from "hono";
-import { ZodError } from "zod";
+import type { Context, ErrorHandler } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { logger } from "../lib/logger.js";
-import { t, translations } from "../lib/i18n.js";
+import { t, translations, type MessageKey } from "../lib/i18n.js";
 
+/**
+ * Lỗi báo có chủ đích cho người dùng. Ném từ đâu cũng được (route, service, middleware),
+ * câu trả lời do `errorHandler` dựng. `message` là khoá trong i18n (tự dịch theo ngôn ngữ
+ * máy khách) hoặc câu viết thẳng.
+ */
 export class AppError extends Error {
   constructor(
-    public code: string,
+    readonly code: string,
     message: string,
-    public status: number = 400,
+    readonly status: ContentfulStatusCode = 400,
   ) {
     super(message);
     this.name = "AppError";
   }
 }
 
-// Known service error codes mapped to HTTP status
-const KNOWN_ERROR_CODES: Record<string, number> = {
-  REWARD_NOT_FOUND: 404,
-  LOYALTY_NOT_FOUND: 404,
-  INSUFFICIENT_POINTS: 400,
-  PENDING_SESSION_NOT_FOUND: 404,
-  ACTIVE_SESSION_NOT_FOUND: 404,
-  TABLE_NOT_FOUND: 404,
-};
+/** Mã mà session.service ném trần bằng `new Error("MÃ")`. Mã khác rơi xuống lỗi 500. */
+const BARE_CODES = new Map<string, ContentfulStatusCode>([
+  ["ACTIVE_SESSION_NOT_FOUND", 404],
+  ["TABLE_NOT_FOUND", 404],
+]);
+
+const say = (c: Context, message: string) =>
+  Object.hasOwn(translations.vi, message) ? t(c, message as MessageKey) : message;
 
 export const errorHandler: ErrorHandler = (err, c) => {
-  // Zod validation errors
-  if (err instanceof ZodError) {
-    const details: Record<string, string[]> = {};
-    for (const issue of err.issues) {
-      const path = issue.path.join(".") || "_root";
-      if (!details[path]) details[path] = [];
-      details[path].push(issue.message);
-    }
-    return c.json(
-      {
-        success: false,
-        error: {
-          code: "VALIDATION_ERROR",
-          message: t(c, "invalid_input"),
-          details,
-        },
-      },
-      400,
-    );
-  }
+  const reply = (status: ContentfulStatusCode, code: string, message: string) =>
+    c.json({ success: false, error: { code, message } }, status);
 
-  // AppError (custom business errors)
-  if (err instanceof AppError) {
-    const isKey = err.message in translations.vi;
-    const msg = isKey ? t(c, err.message as any) : err.message;
-    return c.json(
-      {
-        success: false,
-        error: { code: err.code, message: msg },
-      },
-      err.status as any,
-    );
-  }
+  if (err instanceof AppError) return reply(err.status, err.code, say(c, err.message));
+  if (err.name === "OrderValidationError") return reply(400, "VALIDATION_ERROR", say(c, err.message));
+  const bare = BARE_CODES.get(err.message);
+  if (bare) return reply(bare, err.message, say(c, err.message));
 
-  // Known service error codes (thrown as Error("CODE_STRING"))
-  const knownStatus = KNOWN_ERROR_CODES[err.message];
-  if (knownStatus) {
-    return c.json(
-      {
-        success: false,
-        error: { code: err.message, message: t(c, err.message as any) },
-      },
-      knownStatus as any,
-    );
-  }
-
-  // Check for errors with a name we recognize
-  if (err.name === "OrderValidationError") {
-    const isKey = err.message in translations.vi;
-    const msg = isKey ? t(c, err.message as any) : err.message;
-    return c.json(
-      { success: false, error: { code: "VALIDATION_ERROR", message: msg } },
-      400,
-    );
-  }
-
-  // Unhandled errors
+  // Còn lại là lỗi không lường trước. Lỗi hono tự ném (JSON hỏng…) có mã sẵn và câu báo nói
+  // được cho người gọi; lỗi 500 thì giấu chi tiết, chỉ ghi nhật ký.
   logger.error("Unhandled error", { error: err.message, stack: err.stack });
-
-  const status = (err as any).status || 500;
-  return c.json(
-    {
-      success: false,
-      error: {
-        code: "INTERNAL_ERROR",
-        message: status === 500 ? t(c, "internal_server_error") : err.message,
-      },
-    },
-    status,
-  );
+  const status = ((err as { status?: ContentfulStatusCode }).status || 500) as ContentfulStatusCode;
+  return reply(status, "INTERNAL_ERROR", status === 500 ? t(c, "internal_server_error") : err.message);
 };

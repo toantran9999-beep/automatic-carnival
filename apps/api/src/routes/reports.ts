@@ -1,54 +1,41 @@
-import { Hono } from "hono";
-import type { AppEnv } from "../types.js";
+import { Hono, type Context } from "hono";
 import { zValidator } from "@hono/zod-validator";
-import { eq, ne, and, gte, lte, lt, sql, desc, inArray, count, sum } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lt, lte, ne, sql, sum, type SQL } from "drizzle-orm";
 import { db, schema } from "@restai/db";
 import { reportQuerySchema } from "@restai/validators";
+import type { AppEnv } from "../types.js";
 import { authMiddleware } from "../middleware/auth.js";
-import { tenantMiddleware } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/rbac.js";
-import { peruStartOfDay, peruEndOfDay } from "../lib/timezone.js";
-import { t } from "../lib/i18n.js";
+import { hasGlobalAccess, tenantMiddleware } from "../middleware/tenant.js";
+import { badRequest, scopeOf } from "../lib/branch-scope.js";
+import { vnDayEnd, vnDayStart } from "../lib/timezone.js";
 
 const reports = new Hono<AppEnv>();
-
-reports.use("*", authMiddleware);
-reports.use("*", tenantMiddleware);
+// Báo cáo là số liệu làm ăn: cả nhóm này chỉ quản lý trở lên xem được.
+reports.use("*", authMiddleware, tenantMiddleware, requirePermission("reports:read"));
 
 /**
- * Resolves whether a report should be scoped to a single branch or aggregated
- * across all branches of the organization.
+ * Xem số của MỘT chi nhánh hay gộp CẢ QUÁN.
  *
- * "All branches" is only honoured for users with global access
- * (super_admin / org_admin) and when `?allBranches=true` is passed.
- * Otherwise a branch must be selected (x-branch-id header).
- *
- * Returns either { ok: false, response } (caller should return it) or
- * { ok: true, useAll, orgCondition } where orgCondition is the SQL filter to
- * apply to the `orders` table.
+ * Gộp chỉ dành cho người vào được mọi chi nhánh, và phải xin rõ bằng `?allBranches=true`;
+ * người khác có gửi cũng vẫn chỉ thấy chi nhánh đang chọn. Không gộp mà cũng chưa chọn chi
+ * nhánh thì báo lỗi 400.
  */
-function resolveReportScope(c: any) {
-  const tenant = c.get("tenant");
-  const user = c.get("user");
-  const hasGlobalAccess = user?.role === "super_admin" || user?.role === "org_admin";
-  const useAll = c.req.query("allBranches") === "true" && hasGlobalAccess;
+function reportScope(c: Context<AppEnv>) {
+  const tenant = scopeOf(c);
+  const useAll = c.req.query("allBranches") === "true" && hasGlobalAccess(c.get("user"));
+  if (!useAll && !tenant.branchId) throw badRequest("branch_header_required");
 
-  if (!useAll && !tenant?.branchId) {
-    return {
-      ok: false as const,
-      response: c.json(
-        { success: false, error: { code: "BAD_REQUEST", message: t(c, "branch_header_required") } },
-        400,
-      ),
-    };
-  }
-
-  const ordersCondition = useAll
-    ? eq(schema.orders.organization_id, tenant.organizationId)
-    : eq(schema.orders.branch_id, tenant.branchId);
-
-  return { ok: true as const, useAll, tenant, ordersCondition };
+  /** Lọc một bảng theo phạm vi vừa chọn. */
+  const within = (table: typeof schema.orders | typeof schema.tables) =>
+    useAll ? eq(table.organization_id, tenant.organizationId) : eq(table.branch_id, tenant.branchId);
+  return { useAll, tenant, ordersCondition: within(schema.orders), tablesCondition: within(schema.tables) };
 }
+
+/** Đơn đã gửi quầy nhưng chưa tính tiền. */
+const ACTIVE_STATUSES = ["pending", "confirmed", "preparing", "ready"] as const;
+
+const averagePerOrder = (revenue: number, orders: number) => (orders > 0 ? Math.round(revenue / orders) : 0);
 
 /**
  * Ngày làm ăn theo giờ VN của một đơn, dạng 'YYYY-MM-DD'.
@@ -65,6 +52,12 @@ const vnMonthExpr = sql<string>`to_char(${schema.orders.created_at} + interval '
 function ordersInVnRange(startDate: string, endDate: string) {
   return sql`to_char(${schema.orders.created_at} + interval '7 hours', 'YYYY-MM-DD') BETWEEN ${startDate} AND ${endDate}`;
 }
+
+/** Đơn đã tính tiền xong trong khoảng ngày VN — định nghĩa "doanh thu" dùng chung cho mọi báo cáo. */
+const completedInVnRange = (ordersCondition: SQL, startDate: string, endDate: string) =>
+  and(ordersCondition, eq(schema.orders.status, "completed"), ordersInVnRange(startDate, endDate));
+
+const dateRange = zValidator("query", reportQuerySchema);
 
 /**
  * Ngày cuối cùng mà dữ liệu đến từ HỆ THỐNG CŨ (bảng `sales_history_*`).
@@ -85,6 +78,30 @@ async function getLegacyCutover(branchId: string): Promise<string | null> {
 
 const nextDay = (isoDate: string) =>
   new Date(new Date(isoDate + "T00:00:00Z").getTime() + 86400000).toISOString().slice(0, 10);
+
+/**
+ * Chia khoảng ngày đang xem cho hai nguồn: phần đầu lấy POS cũ, phần sau lấy đơn thật.
+ *
+ * Chế độ "tất cả chi nhánh" thì bỏ qua lịch sử: bản xuất cũ chỉ có của chi nhánh chính,
+ * trộn vào sẽ ra tổng nửa vời không giải thích được.
+ */
+async function splitByCutover(branchId: string | null, startDate: string, endDate: string) {
+  const cutover = branchId ? await getLegacyCutover(branchId) : null;
+  const legacyEnd = cutover && startDate <= cutover ? (endDate < cutover ? endDate : cutover) : null;
+  const liveStart = cutover && startDate <= cutover ? nextDay(cutover) : startDate;
+  return {
+    /** Ngày đầu tiên có dữ liệu đầy đủ (thanh toán/ca/giờ/từng đơn). null = không có lịch sử. */
+    liveDataFrom: cutover ? nextDay(cutover) : null,
+    /** Phần POS cũ phụ trách: [startDate, legacyEnd]. null = không đụng tới. */
+    legacyEnd,
+    /** Phần đơn thật phụ trách: [liveStart, endDate], chỉ khi `hasLive`. */
+    liveStart,
+    hasLive: liveStart <= endDate,
+  };
+}
+
+/** Nguồn này không có phần nào trong khoảng đang xem: khỏi hỏi DB. */
+const NONE = Promise.resolve([]);
 
 /**
  * Tên món của hệ cũ → tên tương ứng của hệ mới.
@@ -121,72 +138,37 @@ function daysBetween(startDate: string, endDate: string): number {
   return Math.floor(ms / 86400000) + 1;
 }
 
-// GET /dashboard - Dashboard stats
-reports.get("/dashboard", requirePermission("reports:read"), async (c) => {
-  const scope = resolveReportScope(c);
-  if (!scope.ok) return scope.response;
-  const { useAll, tenant, ordersCondition } = scope;
+/** GET /dashboard - Vài con số hôm nay cho bot Telegram (`toda-agent`). Web dùng /overview. */
+reports.get("/dashboard", async (c) => {
+  const { ordersCondition, tablesCondition } = reportScope(c);
 
-  const today = peruStartOfDay();
-
-  // Doanh thu hôm nay — CHỈ đơn đã hoàn tất.
-  //
-  // ⚠️ Bản cũ không lọc trạng thái nên cộng cả đơn ĐÃ HỦY lẫn đơn đang pha chưa
-  // thu tiền. Cùng một ngày, cùng một chi nhánh mà Bảng điều khiển hiện 1.500.000đ
-  // còn trang Tổng quan hiện 1.000.000đ — hai trang cãi nhau, chủ quán không biết
-  // tin số nào. Các nơi khác (`/overview`, `/sales`, chốt ca) đều lọc `completed`.
-  const [orderStats] = await db
-    .select({
-      totalOrders: count(),
-      totalRevenue: sum(schema.orders.total),
-    })
-    .from(schema.orders)
-    .where(
-      and(
-        ordersCondition,
-        eq(schema.orders.status, "completed"),
-        gte(schema.orders.created_at, today),
+  const [[today], activeOrders, tables] = await Promise.all([
+    // Doanh thu hôm nay — CHỈ đơn đã hoàn tất.
+    //
+    // ⚠️ Bản cũ không lọc trạng thái nên cộng cả đơn ĐÃ HỦY lẫn đơn đang pha chưa
+    // thu tiền. Cùng một ngày, cùng một chi nhánh mà Bảng điều khiển hiện 1.500.000đ
+    // còn trang Tổng quan hiện 1.000.000đ — hai trang cãi nhau, chủ quán không biết
+    // tin số nào. Các nơi khác (`/overview`, `/sales`, chốt ca) đều lọc `completed`.
+    db
+      .select({ orders: count(), revenue: sum(schema.orders.total) })
+      .from(schema.orders)
+      .where(
+        and(ordersCondition, eq(schema.orders.status, "completed"), gte(schema.orders.created_at, vnDayStart())),
       ),
-    );
+    db.$count(schema.orders, and(ordersCondition, inArray(schema.orders.status, [...ACTIVE_STATUSES]))),
+    db.select({ status: schema.tables.status }).from(schema.tables).where(tablesCondition),
+  ]);
 
-  // Active orders
-  const [activeStats] = await db
-    .select({ count: count() })
-    .from(schema.orders)
-    .where(
-      and(
-        ordersCondition,
-        inArray(schema.orders.status, ["pending", "confirmed", "preparing", "ready"]),
-      ),
-    );
-
-  // Table stats
-  const allTables = await db
-    .select({ status: schema.tables.status })
-    .from(schema.tables)
-    .where(
-      useAll
-        ? eq(schema.tables.organization_id, tenant.organizationId)
-        : eq(schema.tables.branch_id, tenant.branchId),
-    );
-
-  const totalTables = allTables.length;
-  const occupiedTables = allTables.filter((t) => t.status === "occupied").length;
-
-  const avgOrderValue =
-    orderStats.totalOrders > 0
-      ? Math.round(Number(orderStats.totalRevenue || 0) / orderStats.totalOrders)
-      : 0;
-
+  const totalRevenue = Number(today.revenue || 0);
   return c.json({
     success: true,
     data: {
-      totalOrders: orderStats.totalOrders,
-      totalRevenue: Number(orderStats.totalRevenue || 0),
-      averageOrderValue: avgOrderValue,
-      activeOrders: activeStats.count,
-      occupiedTables,
-      totalTables,
+      totalOrders: today.orders,
+      totalRevenue,
+      averageOrderValue: averagePerOrder(totalRevenue, today.orders),
+      activeOrders,
+      occupiedTables: tables.filter((x) => x.status === "occupied").length,
+      totalTables: tables.length,
     },
   });
 });
@@ -194,17 +176,15 @@ reports.get("/dashboard", requirePermission("reports:read"), async (c) => {
 /**
  * GET /overview - Toàn bộ dữ liệu cho trang Tổng quan (quản lý) trong 1 lần gọi.
  * Chỉ role có `reports:read` (super_admin/org_admin/branch_manager) truy cập được.
- * Tất cả mốc thời gian theo NGÀY GIỜ VIỆT NAM (UTC+7) qua peruStartOfDay/peruEndOfDay;
+ * Tất cả mốc thời gian theo NGÀY GIỜ VIỆT NAM (UTC+7) qua vnDayStart/vnDayEnd;
  * gom nhóm theo giờ/ngày trong SQL bằng cách cộng `interval '7 hours'` trước khi to_char.
  * Tiền để nguyên đơn vị cents (frontend chia 100 / formatCurrency).
  */
-reports.get("/overview", requirePermission("reports:read"), async (c) => {
-  const scope = resolveReportScope(c);
-  if (!scope.ok) return scope.response;
-  const { useAll, tenant, ordersCondition } = scope;
+reports.get("/overview", async (c) => {
+  const { ordersCondition, tablesCondition } = reportScope(c);
 
-  const todayStart = peruStartOfDay();
-  const todayEnd = peruEndOfDay();
+  const todayStart = vnDayStart();
+  const todayEnd = vnDayEnd();
   const yesterdayStart = new Date(todayStart.getTime() - 24 * 60 * 60 * 1000);
   const weekStart = new Date(todayStart.getTime() - 6 * 24 * 60 * 60 * 1000);
 
@@ -219,10 +199,6 @@ reports.get("/overview", requirePermission("reports:read"), async (c) => {
 
   const hourExpr = sql<string>`to_char(${schema.orders.created_at} + interval '7 hours', 'HH24')`;
   const dayExpr = sql<string>`to_char(${schema.orders.created_at} + interval '7 hours', 'YYYY-MM-DD')`;
-
-  const tablesScope = useAll
-    ? eq(schema.tables.organization_id, tenant.organizationId)
-    : eq(schema.tables.branch_id, tenant.branchId);
 
   const [
     todayTotals,
@@ -254,7 +230,7 @@ reports.get("/overview", requirePermission("reports:read"), async (c) => {
     db
       .select({ count: count() })
       .from(schema.orders)
-      .where(and(ordersCondition, inArray(schema.orders.status, ["pending", "confirmed", "preparing", "ready"]))),
+      .where(and(ordersCondition, inArray(schema.orders.status, [...ACTIVE_STATUSES]))),
     // 4. Đơn hủy hôm nay
     db
       .select({ count: count() })
@@ -268,7 +244,7 @@ reports.get("/overview", requirePermission("reports:read"), async (c) => {
         ),
       ),
     // 5. Bàn
-    db.select({ status: schema.tables.status }).from(schema.tables).where(tablesScope),
+    db.select({ status: schema.tables.status }).from(schema.tables).where(tablesCondition),
     // 6. Doanh thu theo giờ hôm nay (giờ VN)
     db
       .select({ hour: hourExpr, orders: count(), revenue: sum(schema.orders.total) })
@@ -424,7 +400,7 @@ reports.get("/overview", requirePermission("reports:read"), async (c) => {
       today: {
         orders: todayOrders,
         revenue: todayRevenue,
-        averageOrderValue: todayOrders > 0 ? Math.round(todayRevenue / todayOrders) : 0,
+        averageOrderValue: averagePerOrder(todayRevenue, todayOrders),
         activeOrders: Number(activeStats[0]?.count || 0),
         cancelledOrders: Number(cancelledStats[0]?.count || 0),
         occupiedTables,
@@ -468,248 +444,224 @@ reports.get("/overview", requirePermission("reports:read"), async (c) => {
   });
 });
 
-// GET /sales - Sales summary with daily breakdown and payment methods
-reports.get(
-  "/sales",
-  requirePermission("reports:read"),
-  zValidator("query", reportQuerySchema),
-  async (c) => {
-    const { startDate, endDate } = c.req.valid("query");
-    const scope = resolveReportScope(c);
-    if (!scope.ok) return scope.response;
-    const { useAll, tenant, ordersCondition } = scope;
+/**
+ * GET /sales - Doanh thu trong một khoảng ngày: tổng, theo ngày (hoặc tháng), theo thứ, theo
+ * hình thức thanh toán. Nối liền lịch sử POS cũ với đơn thật, xem `splitByCutover`.
+ */
+reports.get("/sales", dateRange, async (c) => {
+  const { startDate, endDate } = c.req.valid("query");
+  const { useAll, tenant, ordersCondition } = reportScope(c);
+  const { legacyEnd, liveStart, hasLive, liveDataFrom } = await splitByCutover(
+    useAll ? null : tenant.branchId,
+    startDate,
+    endDate,
+  );
 
-    // Mốc nối cũ↔mới. Chế độ "tất cả chi nhánh" thì bỏ qua lịch sử: bản xuất cũ chỉ
-    // có của chi nhánh chính, trộn vào sẽ ra tổng nửa vời không giải thích được.
-    const cutover = useAll ? null : await getLegacyCutover(tenant.branchId);
-    /** Phần khoảng ngày do dữ liệu cũ phụ trách: [startDate, min(endDate, cutover)]. */
-    const legacyEnd = cutover && startDate <= cutover ? (endDate < cutover ? endDate : cutover) : null;
-    /** Phần do đơn thật phụ trách: [max(startDate, cutover+1), endDate]. */
-    const liveStart = cutover ? (startDate > cutover ? startDate : nextDay(cutover)) : startDate;
-    const hasLive = liveStart <= endDate;
+  const legacyScope = legacyEnd
+    ? and(
+        eq(schema.salesHistoryDaily.branch_id, tenant.branchId),
+        gte(schema.salesHistoryDaily.business_date, startDate),
+        lte(schema.salesHistoryDaily.business_date, legacyEnd),
+      )
+    : undefined;
 
-    const legacyScope = legacyEnd
-      ? and(
-          eq(schema.salesHistoryDaily.branch_id, tenant.branchId),
-          gte(schema.salesHistoryDaily.business_date, startDate),
-          lte(schema.salesHistoryDaily.business_date, legacyEnd),
-        )
-      : undefined;
+  const liveScope = completedInVnRange(ordersCondition, liveStart, endDate);
 
-    const liveScope = and(
-      ordersCondition,
-      eq(schema.orders.status, "completed"),
-      ordersInVnRange(liveStart, endDate),
-    );
+  const granularity: "day" | "month" =
+    daysBetween(startDate, endDate) > MAX_DAYS_FOR_DAILY_GRANULARITY ? "month" : "day";
 
-    const granularity: "day" | "month" =
-      daysBetween(startDate, endDate) > MAX_DAYS_FOR_DAILY_GRANULARITY ? "month" : "day";
-
-    const [liveTotals, legacyTotals, liveBuckets, legacyBuckets, liveDow, legacyDow] =
-      await Promise.all([
-        hasLive
-          ? db
-              .select({
-                orders: count(),
-                revenue: sum(schema.orders.total),
-                tax: sum(schema.orders.tax),
-                discount: sum(schema.orders.discount),
-              })
+  const [liveTotals, legacyTotals, liveBuckets, legacyBuckets, liveDow, legacyDow] =
+    await Promise.all([
+      // Tổng cả khoảng.
+      hasLive
+        ? db
+            .select({
+              orders: count(),
+              revenue: sum(schema.orders.total),
+              tax: sum(schema.orders.tax),
+              discount: sum(schema.orders.discount),
+            })
+            .from(schema.orders)
+            .where(liveScope)
+        : NONE,
+      legacyScope
+        ? db
+            .select({
+              days: count(),
+              orders: sum(schema.salesHistoryDaily.order_count),
+              revenue: sum(schema.salesHistoryDaily.revenue),
+            })
+            .from(schema.salesHistoryDaily)
+            .where(legacyScope)
+        : NONE,
+      // Gom theo ngày hoặc theo tháng, tuỳ độ dài khoảng đã chọn.
+      hasLive
+        ? (() => {
+            const bucket = granularity === "month" ? vnMonthExpr : vnDayExpr;
+            return db
+              .select({ bucket, orders: count(), revenue: sum(schema.orders.total) })
               .from(schema.orders)
               .where(liveScope)
-          : Promise.resolve([]),
-        legacyScope
-          ? db
+              .groupBy(bucket)
+              .orderBy(bucket);
+          })()
+        : NONE,
+      legacyScope
+        ? (() => {
+            const bucket =
+              granularity === "month"
+                ? sql<string>`to_char(${schema.salesHistoryDaily.business_date}, 'YYYY-MM')`
+                : sql<string>`to_char(${schema.salesHistoryDaily.business_date}, 'YYYY-MM-DD')`;
+            return db
               .select({
-                days: count(),
+                bucket,
                 orders: sum(schema.salesHistoryDaily.order_count),
                 revenue: sum(schema.salesHistoryDaily.revenue),
               })
               .from(schema.salesHistoryDaily)
               .where(legacyScope)
-          : Promise.resolve([]),
-        // Gom theo ngày hoặc theo tháng, tuỳ độ dài khoảng đã chọn.
-        hasLive
-          ? (() => {
-              const bucket = granularity === "month" ? vnMonthExpr : vnDayExpr;
-              return db
-                .select({ bucket, orders: count(), revenue: sum(schema.orders.total) })
-                .from(schema.orders)
-                .where(liveScope)
-                .groupBy(bucket)
-                .orderBy(bucket);
-            })()
-          : Promise.resolve([]),
-        legacyScope
-          ? (() => {
-              const bucket =
-                granularity === "month"
-                  ? sql<string>`to_char(${schema.salesHistoryDaily.business_date}, 'YYYY-MM')`
-                  : sql<string>`to_char(${schema.salesHistoryDaily.business_date}, 'YYYY-MM-DD')`;
-              return db
-                .select({
-                  bucket,
-                  orders: sum(schema.salesHistoryDaily.order_count),
-                  revenue: sum(schema.salesHistoryDaily.revenue),
-                })
-                .from(schema.salesHistoryDaily)
-                .where(legacyScope)
-                .groupBy(bucket)
-                .orderBy(bucket);
-            })()
-          : Promise.resolve([]),
-        // Theo thứ trong tuần: cần cả SỐ NGÀY để chia trung bình, không so tổng.
-        hasLive
-          ? db
-              .select({
-                dow: sql<number>`extract(dow from ${schema.orders.created_at} + interval '7 hours')::int`,
-                days: sql<number>`count(distinct to_char(${schema.orders.created_at} + interval '7 hours', 'YYYY-MM-DD'))::int`,
-                orders: count(),
-                revenue: sum(schema.orders.total),
-              })
-              .from(schema.orders)
-              .where(liveScope)
-              .groupBy(sql`extract(dow from ${schema.orders.created_at} + interval '7 hours')`)
-          : Promise.resolve([]),
-        legacyScope
-          ? db
-              .select({
-                dow: sql<number>`extract(dow from ${schema.salesHistoryDaily.business_date})::int`,
-                days: count(),
-                orders: sum(schema.salesHistoryDaily.order_count),
-                revenue: sum(schema.salesHistoryDaily.revenue),
-              })
-              .from(schema.salesHistoryDaily)
-              .where(legacyScope)
-              .groupBy(sql`extract(dow from ${schema.salesHistoryDaily.business_date})`)
-          : Promise.resolve([]),
-      ]);
+              .groupBy(bucket)
+              .orderBy(bucket);
+          })()
+        : NONE,
+      // Theo thứ trong tuần: cần cả SỐ NGÀY để chia trung bình, không so tổng.
+      hasLive
+        ? db
+            .select({
+              dow: sql<number>`extract(dow from ${schema.orders.created_at} + interval '7 hours')::int`,
+              days: sql<number>`count(distinct to_char(${schema.orders.created_at} + interval '7 hours', 'YYYY-MM-DD'))::int`,
+              orders: count(),
+              revenue: sum(schema.orders.total),
+            })
+            .from(schema.orders)
+            .where(liveScope)
+            .groupBy(sql`extract(dow from ${schema.orders.created_at} + interval '7 hours')`)
+        : NONE,
+      legacyScope
+        ? db
+            .select({
+              dow: sql<number>`extract(dow from ${schema.salesHistoryDaily.business_date})::int`,
+              days: count(),
+              orders: sum(schema.salesHistoryDaily.order_count),
+              revenue: sum(schema.salesHistoryDaily.revenue),
+            })
+            .from(schema.salesHistoryDaily)
+            .where(legacyScope)
+            .groupBy(sql`extract(dow from ${schema.salesHistoryDaily.business_date})`)
+        : NONE,
+    ]);
 
-    const n = (v: unknown) => Number(v || 0);
+  const n = (v: unknown) => Number(v || 0);
 
-    const totals = {
-      totalOrders: n(liveTotals[0]?.orders) + n(legacyTotals[0]?.orders),
-      totalRevenue: n(liveTotals[0]?.revenue) + n(legacyTotals[0]?.revenue),
-      // Thuế/giảm giá chỉ có ở đơn thật; bản xuất cũ không lưu (và thực tế luôn bằng 0).
-      totalTax: n(liveTotals[0]?.tax),
-      totalDiscount: n(liveTotals[0]?.discount),
+  const totals = {
+    totalOrders: n(liveTotals[0]?.orders) + n(legacyTotals[0]?.orders),
+    totalRevenue: n(liveTotals[0]?.revenue) + n(legacyTotals[0]?.revenue),
+    // Thuế/giảm giá chỉ có ở đơn thật; bản xuất cũ không lưu (và thực tế luôn bằng 0).
+    totalTax: n(liveTotals[0]?.tax),
+    totalDiscount: n(liveTotals[0]?.discount),
 
-      // Tách riêng hai nguồn thay vì chỉ trả tổng đã gộp.
-      //
-      // ⚠️ Không có mấy số này thì trang Báo cáo không cách nào giải thích được vì sao
-      // "Tổng doanh thu 937tr" mà bảng thanh toán cộng lại chỉ 20tr — người xem tin
-      // con số chứ không tin dòng chú thích nhỏ. `liveRevenue` là mốc để bảng thanh
-      // toán TỰ đối chiếu: hai số đó phải bằng nhau, lệch là có đơn đã đóng mà chưa
-      // ghi lần thu tiền nào.
-      liveRevenue: n(liveTotals[0]?.revenue),
-      liveOrders: n(liveTotals[0]?.orders),
-      legacyRevenue: n(legacyTotals[0]?.revenue),
-      legacyOrders: n(legacyTotals[0]?.orders),
-    };
-
-    // Hai nguồn không chồng ngày nên chỉ cần nối rồi sắp lại, không phải cộng dồn.
-    const dailyData = [...legacyBuckets, ...liveBuckets]
-      .map((b) => ({ date: b.bucket, orders: n(b.orders), revenue: n(b.revenue) }))
-      .sort((a, b) => a.date.localeCompare(b.date));
-
-    const dowAcc = new Map<number, { days: number; orders: number; revenue: number }>();
-    for (const row of [...legacyDow, ...liveDow]) {
-      const key = n(row.dow);
-      const acc = dowAcc.get(key) ?? { days: 0, orders: 0, revenue: 0 };
-      acc.days += n(row.days);
-      acc.orders += n(row.orders);
-      acc.revenue += n(row.revenue);
-      dowAcc.set(key, acc);
-    }
-    const weekday = [...dowAcc.entries()]
-      .map(([dow, a]) => ({
-        dow,
-        days: a.days,
-        orders: a.orders,
-        revenue: a.revenue,
-        avgRevenue: a.days > 0 ? Math.round(a.revenue / a.days) : 0,
-      }))
-      .sort((a, b) => a.dow - b.dow);
-
-    // Per-branch breakdown (only meaningful in all-branches mode)
-    let branches: { branchId: string; name: string; orders: number; revenue: number }[] = [];
-    if (useAll) {
-      const branchRows = await db
-        .select({
-          branchId: schema.orders.branch_id,
-          name: schema.branches.name,
-          orders: count(),
-          revenue: sum(schema.orders.total),
-        })
-        .from(schema.orders)
-        .innerJoin(schema.branches, eq(schema.branches.id, schema.orders.branch_id))
-        .where(
-          and(
-            eq(schema.orders.organization_id, tenant.organizationId),
-            eq(schema.orders.status, "completed"),
-            ordersInVnRange(startDate, endDate),
-          ),
-        )
-        .groupBy(schema.orders.branch_id, schema.branches.name)
-        .orderBy(desc(sum(schema.orders.total)));
-      branches = branchRows.map((b) => ({
-        branchId: b.branchId,
-        name: b.name,
-        orders: b.orders,
-        revenue: Number(b.revenue || 0),
-      }));
-    }
-
-    // ⚠️ Phải trả cả `amount`: trước đây chỉ có `value` (phần trăm ĐÃ làm tròn) nên
-    // trang Báo cáo không cách nào hiện được số tiền, mà cộng các lát lại cũng không
-    // chắc ra 100%. Giữ `value` để bản web cũ trong lúc deploy không vỡ biểu đồ.
+    // Tách riêng hai nguồn thay vì chỉ trả tổng đã gộp.
     //
-    // Chỉ có ở phần dữ liệu mới — bản xuất của POS cũ không ghi hình thức thanh toán.
-    // Giao diện dựa vào `legacyDaysInRange` để ghi chú "chỉ tính từ …".
-    //
-    // Dùng innerJoin thay vì nạp hết id đơn rồi `inArray`: khoảng ngày dài sẽ đụng
-    // trần 65535 tham số của Postgres.
-    let paymentMethods: { name: string; value: number; amount: number; count: number }[] = [];
-    if (hasLive) {
-      const pmData = await db
-        .select({
-          method: schema.payments.method,
-          total: sum(schema.payments.amount),
-          count: count(),
-        })
+    // ⚠️ Không có mấy số này thì trang Báo cáo không cách nào giải thích được vì sao
+    // "Tổng doanh thu 937tr" mà bảng thanh toán cộng lại chỉ 20tr — người xem tin
+    // con số chứ không tin dòng chú thích nhỏ. `liveRevenue` là mốc để bảng thanh
+    // toán TỰ đối chiếu: hai số đó phải bằng nhau, lệch là có đơn đã đóng mà chưa
+    // ghi lần thu tiền nào.
+    liveRevenue: n(liveTotals[0]?.revenue),
+    liveOrders: n(liveTotals[0]?.orders),
+    legacyRevenue: n(legacyTotals[0]?.revenue),
+    legacyOrders: n(legacyTotals[0]?.orders),
+  };
+
+  // Hai nguồn không chồng ngày nên chỉ cần nối rồi sắp lại, không phải cộng dồn.
+  const dailyData = [...legacyBuckets, ...liveBuckets]
+    .map((b) => ({ date: b.bucket, orders: n(b.orders), revenue: n(b.revenue) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const dowAcc = new Map<number, { days: number; orders: number; revenue: number }>();
+  for (const row of [...legacyDow, ...liveDow]) {
+    const key = n(row.dow);
+    const acc = dowAcc.get(key) ?? { days: 0, orders: 0, revenue: 0 };
+    acc.days += n(row.days);
+    acc.orders += n(row.orders);
+    acc.revenue += n(row.revenue);
+    dowAcc.set(key, acc);
+  }
+  const weekday = [...dowAcc.entries()]
+    .map(([dow, a]) => ({
+      dow,
+      days: a.days,
+      orders: a.orders,
+      revenue: a.revenue,
+      avgRevenue: a.days > 0 ? Math.round(a.revenue / a.days) : 0,
+    }))
+    .sort((a, b) => a.dow - b.dow);
+
+  // Tách theo từng chi nhánh, chỉ có nghĩa khi đang xem gộp cả quán.
+  let branches: { branchId: string; name: string; orders: number; revenue: number }[] = [];
+  if (useAll) {
+    const branchRows = await db
+      .select({
+        branchId: schema.orders.branch_id,
+        name: schema.branches.name,
+        orders: count(),
+        revenue: sum(schema.orders.total),
+      })
+      .from(schema.orders)
+      .innerJoin(schema.branches, eq(schema.branches.id, schema.orders.branch_id))
+      .where(completedInVnRange(ordersCondition, startDate, endDate))
+      .groupBy(schema.orders.branch_id, schema.branches.name)
+      .orderBy(desc(sum(schema.orders.total)));
+    branches = branchRows.map((b) => ({
+      branchId: b.branchId,
+      name: b.name,
+      orders: b.orders,
+      revenue: Number(b.revenue || 0),
+    }));
+  }
+
+  // ⚠️ Phải trả cả `amount`: trước đây chỉ có `value` (phần trăm ĐÃ làm tròn) nên
+  // trang Báo cáo không cách nào hiện được số tiền, mà cộng các lát lại cũng không
+  // chắc ra 100%. Giữ `value` để bản web cũ trong lúc deploy không vỡ biểu đồ.
+  //
+  // Chỉ có ở phần dữ liệu mới — bản xuất của POS cũ không ghi hình thức thanh toán.
+  // Giao diện dựa vào `legacyDaysInRange` để ghi chú "chỉ tính từ …".
+  //
+  // Dùng innerJoin thay vì nạp hết id đơn rồi `inArray`: khoảng ngày dài sẽ đụng
+  // trần 65535 tham số của Postgres.
+  const byMethod = hasLive
+    ? await db
+        .select({ name: schema.payments.method, amount: sum(schema.payments.amount), count: count() })
         .from(schema.payments)
         .innerJoin(schema.orders, eq(schema.orders.id, schema.payments.order_id))
         .where(and(liveScope, eq(schema.payments.status, "completed")))
         .groupBy(schema.payments.method)
-        .orderBy(desc(sum(schema.payments.amount)));
+        .orderBy(desc(sum(schema.payments.amount)))
+    : [];
+  const received = byMethod.reduce((total, m) => total + n(m.amount), 0);
+  const paymentMethods = byMethod.map((m) => ({
+    name: m.name,
+    value: received > 0 ? Math.round((n(m.amount) / received) * 100) : 0,
+    amount: n(m.amount),
+    count: m.count,
+  }));
 
-      const grandTotal = pmData.reduce((s, p) => s + Number(p.total || 0), 0);
-      paymentMethods = pmData.map((p) => ({
-        name: p.method,
-        value: grandTotal > 0 ? Math.round((Number(p.total || 0) / grandTotal) * 100) : 0,
-        amount: Number(p.total || 0),
-        count: Number(p.count || 0),
-      }));
-    }
-
-    return c.json({
-      success: true,
-      data: {
-        ...totals,
-        /** 'day' hoặc 'month' — khoảng dài thì `days[].date` là 'YYYY-MM'. */
-        granularity,
-        days: dailyData,
-        weekday,
-        paymentMethods,
-        branches,
-        /** Ngày đầu tiên có dữ liệu đầy đủ (thanh toán/ca/giờ). null = không có lịch sử. */
-        liveDataFrom: cutover ? nextDay(cutover) : null,
-        /** >0 nghĩa là khoảng đang chọn có lấn vào dữ liệu cũ → giao diện ghi chú. */
-        legacyDaysInRange: Number(legacyTotals[0]?.days || 0),
-      },
-    });
-  },
-);
+  return c.json({
+    success: true,
+    data: {
+      ...totals,
+      /** 'day' hoặc 'month' — khoảng dài thì `days[].date` là 'YYYY-MM'. */
+      granularity,
+      days: dailyData,
+      weekday,
+      paymentMethods,
+      branches,
+      liveDataFrom,
+      /** >0 nghĩa là khoảng đang chọn có lấn vào dữ liệu cũ → giao diện ghi chú. */
+      legacyDaysInRange: n(legacyTotals[0]?.days),
+    },
+  });
+});
 
 /** Xuất chi tiết dài nhất bao nhiêu ngày. Một tháng ~7.500 đơn; 3 tháng đã là tệp vài MB. */
 const MAX_EXPORT_DAYS = 93;
@@ -730,251 +682,224 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
  * ⚠️ Tùy chọn đọc từ SNAPSHOT `order_item_modifiers` (như `loadItemModifiers`),
  * không join bảng `modifiers` hiện tại kẻo đơn cũ đổi giá theo thực đơn mới.
  */
-reports.get(
-  "/export",
-  requirePermission("reports:read"),
-  zValidator("query", reportQuerySchema),
-  async (c) => {
-    const { startDate, endDate } = c.req.valid("query");
-    const bad = (message: string) =>
-      c.json({ success: false, error: { code: "BAD_REQUEST", message } }, 400);
-    if (!ISO_DATE.test(startDate) || !ISO_DATE.test(endDate) || startDate > endDate) {
-      return bad("Khoảng ngày không hợp lệ");
-    }
-    if (daysBetween(startDate, endDate) > MAX_EXPORT_DAYS) {
-      return bad(`Xuất chi tiết tối đa ${MAX_EXPORT_DAYS} ngày (khoảng 3 tháng) mỗi lần`);
-    }
+reports.get("/export", dateRange, async (c) => {
+  const { startDate, endDate } = c.req.valid("query");
+  if (!ISO_DATE.test(startDate) || !ISO_DATE.test(endDate) || startDate > endDate) {
+    throw badRequest("Khoảng ngày không hợp lệ");
+  }
+  if (daysBetween(startDate, endDate) > MAX_EXPORT_DAYS) {
+    throw badRequest(`Xuất chi tiết tối đa ${MAX_EXPORT_DAYS} ngày (khoảng 3 tháng) mỗi lần`);
+  }
 
-    const scope = resolveReportScope(c);
-    if (!scope.ok) return scope.response;
-    const { useAll, tenant, ordersCondition } = scope;
+  const { useAll, tenant, ordersCondition } = reportScope(c);
+  const { legacyEnd, liveStart, hasLive, liveDataFrom } = await splitByCutover(
+    useAll ? null : tenant.branchId,
+    startDate,
+    endDate,
+  );
 
-    // Cùng quy tắc nối cũ↔mới với /sales — xem chú thích ở đó.
-    const cutover = useAll ? null : await getLegacyCutover(tenant.branchId);
-    const legacyEnd = cutover && startDate <= cutover ? (endDate < cutover ? endDate : cutover) : null;
-    const liveStart = cutover ? (startDate > cutover ? startDate : nextDay(cutover)) : startDate;
-    const hasLive = liveStart <= endDate;
+  const liveRange = and(ordersCondition, ordersInVnRange(liveStart, endDate));
+  const completed = and(liveRange, eq(schema.orders.status, "completed"));
+  const vnTimeExpr = sql<string>`to_char(${schema.orders.created_at} + interval '7 hours', 'HH24:MI')`;
 
-    const liveRange = and(ordersCondition, ordersInVnRange(liveStart, endDate));
-    const completed = and(liveRange, eq(schema.orders.status, "completed"));
-    const vnTimeExpr = sql<string>`to_char(${schema.orders.created_at} + interval '7 hours', 'HH24:MI')`;
+  const [orderRows, itemRows, modifierRows, paymentRows, legacyRows, branchRow] = await Promise.all([
+    hasLive
+      ? db
+          .select({
+            id: schema.orders.id,
+            order_number: schema.orders.order_number,
+            date: vnDayExpr,
+            time: vnTimeExpr,
+            type: schema.orders.type,
+            status: schema.orders.status,
+            table_number: schema.tables.number,
+            created_by_name: schema.users.name,
+            branch_name: schema.branches.name,
+            subtotal: schema.orders.subtotal,
+            discount: schema.orders.discount,
+            tax: schema.orders.tax,
+            total: schema.orders.total,
+            notes: schema.orders.notes,
+          })
+          .from(schema.orders)
+          .innerJoin(schema.branches, eq(schema.branches.id, schema.orders.branch_id))
+          .leftJoin(schema.tableSessions, eq(schema.orders.table_session_id, schema.tableSessions.id))
+          .leftJoin(schema.tables, eq(schema.tableSessions.table_id, schema.tables.id))
+          .leftJoin(schema.users, eq(schema.orders.created_by, schema.users.id))
+          .where(and(liveRange, inArray(schema.orders.status, ["completed", "cancelled"])))
+          .orderBy(schema.orders.created_at)
+      : NONE,
+    hasLive
+      ? db
+          .select({
+            id: schema.orderItems.id,
+            order_id: schema.orderItems.order_id,
+            name: schema.orderItems.name,
+            quantity: schema.orderItems.quantity,
+            unit_price: schema.orderItems.unit_price,
+            total: schema.orderItems.total,
+            unit: schema.orderItems.unit,
+            notes: schema.orderItems.notes,
+          })
+          .from(schema.orderItems)
+          .innerJoin(schema.orders, eq(schema.orders.id, schema.orderItems.order_id))
+          .where(completed)
+          .orderBy(schema.orders.created_at, schema.orderItems.created_at)
+      : NONE,
+    hasLive
+      ? db
+          .select({
+            order_item_id: schema.orderItemModifiers.order_item_id,
+            name: schema.orderItemModifiers.name,
+            price: schema.orderItemModifiers.price,
+          })
+          .from(schema.orderItemModifiers)
+          .innerJoin(schema.orderItems, eq(schema.orderItems.id, schema.orderItemModifiers.order_item_id))
+          .innerJoin(schema.orders, eq(schema.orders.id, schema.orderItems.order_id))
+          .where(completed)
+      : NONE,
+    hasLive
+      ? db
+          .select({
+            order_id: schema.payments.order_id,
+            method: schema.payments.method,
+            amount: schema.payments.amount,
+          })
+          .from(schema.payments)
+          .innerJoin(schema.orders, eq(schema.orders.id, schema.payments.order_id))
+          .where(and(completed, eq(schema.payments.status, "completed")))
+      : NONE,
+    legacyEnd
+      ? db
+          .select({
+            date: sql<string>`to_char(${schema.salesHistoryDaily.business_date}, 'YYYY-MM-DD')`,
+            orders: schema.salesHistoryDaily.order_count,
+            revenue: schema.salesHistoryDaily.revenue,
+          })
+          .from(schema.salesHistoryDaily)
+          .where(
+            and(
+              eq(schema.salesHistoryDaily.branch_id, tenant.branchId),
+              gte(schema.salesHistoryDaily.business_date, startDate),
+              lte(schema.salesHistoryDaily.business_date, legacyEnd),
+            ),
+          )
+          .orderBy(schema.salesHistoryDaily.business_date)
+      : NONE,
+    useAll
+      ? NONE
+      : db
+          .select({ name: schema.branches.name })
+          .from(schema.branches)
+          .where(eq(schema.branches.id, tenant.branchId))
+          .limit(1),
+  ]);
 
-    const [orderRows, itemRows, modifierRows, paymentRows, legacyRows, branchRow] = await Promise.all([
-      hasLive
-        ? db
-            .select({
-              id: schema.orders.id,
-              order_number: schema.orders.order_number,
-              date: vnDayExpr,
-              time: vnTimeExpr,
-              type: schema.orders.type,
-              status: schema.orders.status,
-              table_number: schema.tables.number,
-              created_by_name: schema.users.name,
-              branch_name: schema.branches.name,
-              subtotal: schema.orders.subtotal,
-              discount: schema.orders.discount,
-              tax: schema.orders.tax,
-              total: schema.orders.total,
-              notes: schema.orders.notes,
-            })
-            .from(schema.orders)
-            .innerJoin(schema.branches, eq(schema.branches.id, schema.orders.branch_id))
-            .leftJoin(schema.tableSessions, eq(schema.orders.table_session_id, schema.tableSessions.id))
-            .leftJoin(schema.tables, eq(schema.tableSessions.table_id, schema.tables.id))
-            .leftJoin(schema.users, eq(schema.orders.created_by, schema.users.id))
-            .where(and(liveRange, inArray(schema.orders.status, ["completed", "cancelled"])))
-            .orderBy(schema.orders.created_at)
-        : Promise.resolve([]),
-      hasLive
-        ? db
-            .select({
-              id: schema.orderItems.id,
-              order_id: schema.orderItems.order_id,
-              name: schema.orderItems.name,
-              quantity: schema.orderItems.quantity,
-              unit_price: schema.orderItems.unit_price,
-              total: schema.orderItems.total,
-              unit: schema.orderItems.unit,
-              notes: schema.orderItems.notes,
-            })
-            .from(schema.orderItems)
-            .innerJoin(schema.orders, eq(schema.orders.id, schema.orderItems.order_id))
-            .where(completed)
-            .orderBy(schema.orders.created_at, schema.orderItems.created_at)
-        : Promise.resolve([]),
-      hasLive
-        ? db
-            .select({
-              order_item_id: schema.orderItemModifiers.order_item_id,
-              name: schema.orderItemModifiers.name,
-              price: schema.orderItemModifiers.price,
-            })
-            .from(schema.orderItemModifiers)
-            .innerJoin(schema.orderItems, eq(schema.orderItems.id, schema.orderItemModifiers.order_item_id))
-            .innerJoin(schema.orders, eq(schema.orders.id, schema.orderItems.order_id))
-            .where(completed)
-        : Promise.resolve([]),
-      hasLive
-        ? db
-            .select({
-              order_id: schema.payments.order_id,
-              method: schema.payments.method,
-              amount: schema.payments.amount,
-            })
-            .from(schema.payments)
-            .innerJoin(schema.orders, eq(schema.orders.id, schema.payments.order_id))
-            .where(and(completed, eq(schema.payments.status, "completed")))
-        : Promise.resolve([]),
-      legacyEnd
-        ? db
-            .select({
-              date: sql<string>`to_char(${schema.salesHistoryDaily.business_date}, 'YYYY-MM-DD')`,
-              orders: schema.salesHistoryDaily.order_count,
-              revenue: schema.salesHistoryDaily.revenue,
-            })
-            .from(schema.salesHistoryDaily)
-            .where(
-              and(
-                eq(schema.salesHistoryDaily.branch_id, tenant.branchId),
-                gte(schema.salesHistoryDaily.business_date, startDate),
-                lte(schema.salesHistoryDaily.business_date, legacyEnd),
-              ),
-            )
-            .orderBy(schema.salesHistoryDaily.business_date)
-        : Promise.resolve([]),
-      useAll
-        ? Promise.resolve([] as { name: string }[])
-        : db
-            .select({ name: schema.branches.name })
-            .from(schema.branches)
-            .where(eq(schema.branches.id, tenant.branchId))
-            .limit(1),
-    ]);
+  const modsByItem = new Map<string, { name: string; price: number }[]>();
+  for (const m of modifierRows) {
+    const list = modsByItem.get(m.order_item_id) ?? [];
+    list.push({ name: m.name, price: m.price });
+    modsByItem.set(m.order_item_id, list);
+  }
+  const paysByOrder = new Map<string, { method: string; amount: number }[]>();
+  for (const p of paymentRows) {
+    const list = paysByOrder.get(p.order_id) ?? [];
+    list.push({ method: p.method, amount: p.amount });
+    paysByOrder.set(p.order_id, list);
+  }
 
-    const modsByItem = new Map<string, { name: string; price: number }[]>();
-    for (const m of modifierRows) {
-      const list = modsByItem.get(m.order_item_id) ?? [];
-      list.push({ name: m.name, price: m.price });
-      modsByItem.set(m.order_item_id, list);
-    }
-    const paysByOrder = new Map<string, { method: string; amount: number }[]>();
-    for (const p of paymentRows) {
-      const list = paysByOrder.get(p.order_id) ?? [];
-      list.push({ method: p.method, amount: p.amount });
-      paysByOrder.set(p.order_id, list);
-    }
+  return c.json({
+    success: true,
+    data: {
+      startDate,
+      endDate,
+      allBranches: useAll,
+      branchName: branchRow[0]?.name ?? null,
+      liveDataFrom,
+      orders: orderRows.map((o) => ({ ...o, payments: paysByOrder.get(o.id) ?? [] })),
+      items: itemRows.map((i) => ({ ...i, modifiers: modsByItem.get(i.id) ?? [] })),
+      legacyDays: legacyRows.map((r) => ({
+        date: r.date,
+        orders: Number(r.orders || 0),
+        revenue: Number(r.revenue || 0),
+      })),
+    },
+  });
+});
 
-    return c.json({
-      success: true,
-      data: {
-        startDate,
-        endDate,
-        allBranches: useAll,
-        branchName: branchRow[0]?.name ?? null,
-        /** Ngày đầu tiên có chi tiết đơn/món. null = không có lịch sử POS cũ. */
-        liveDataFrom: cutover ? nextDay(cutover) : null,
-        orders: orderRows.map((o) => ({ ...o, payments: paysByOrder.get(o.id) ?? [] })),
-        items: itemRows.map((i) => ({ ...i, modifiers: modsByItem.get(i.id) ?? [] })),
-        legacyDays: legacyRows.map((r) => ({
-          date: r.date,
-          orders: Number(r.orders || 0),
-          revenue: Number(r.revenue || 0),
-        })),
-      },
-    });
-  },
-);
+/** GET /top-items - Món bán chạy trong khoảng ngày, `?limit=` từ 1 tới 50 (mặc định 10). */
+reports.get("/top-items", dateRange, async (c) => {
+  const { startDate, endDate } = c.req.valid("query");
+  const { useAll, tenant, ordersCondition } = reportScope(c);
+  const limit = Math.min(Number.parseInt(c.req.query("limit") ?? "", 10) || 10, 50);
+  const { legacyEnd, liveStart, hasLive } = await splitByCutover(
+    useAll ? null : tenant.branchId,
+    startDate,
+    endDate,
+  );
 
-// GET /top-items - Top selling items
-reports.get(
-  "/top-items",
-  requirePermission("reports:read"),
-  zValidator("query", reportQuerySchema),
-  async (c) => {
-    const { startDate, endDate } = c.req.valid("query");
-    const scope = resolveReportScope(c);
-    if (!scope.ok) return scope.response;
-    const { useAll, tenant, ordersCondition } = scope;
+  const [liveRows, legacyRows] = await Promise.all([
+    hasLive
+      ? db
+          .select({
+            name: schema.orderItems.name,
+            quantity: sum(schema.orderItems.quantity),
+            revenue: sum(schema.orderItems.total),
+          })
+          .from(schema.orderItems)
+          // innerJoin thay cho `inArray(orderIds)`: khoảng dài sẽ đụng trần 65535
+          // tham số của Postgres.
+          .innerJoin(schema.orders, eq(schema.orders.id, schema.orderItems.order_id))
+          .where(completedInVnRange(ordersCondition, liveStart, endDate))
+          .groupBy(schema.orderItems.name)
+      : NONE,
+    legacyEnd
+      ? db
+          .select({
+            name: schema.salesHistoryItems.item_name,
+            quantity: sum(schema.salesHistoryItems.quantity),
+            revenue: sum(schema.salesHistoryItems.revenue),
+          })
+          .from(schema.salesHistoryItems)
+          .where(
+            and(
+              eq(schema.salesHistoryItems.branch_id, tenant.branchId),
+              gte(schema.salesHistoryItems.business_date, startDate),
+              lte(schema.salesHistoryItems.business_date, legacyEnd),
+              // POS cũ ghi tuỳ chọn ("Nhiều đường", "Ít đá"…) thành dòng món giá 0đ.
+              // Hệ mới để chúng ở `order_item_modifiers` — bảng khác, không lọt vào
+              // đây. Không loại ra thì "Nhiều đường" chen lên top món bán chạy.
+              //
+              // IS DISTINCT FROM chứ không phải `<>`: cột nullable, mà `NULL <> 'x'`
+              // ra NULL nên món thiếu nhóm sẽ bị loại im lặng.
+              sql`${schema.salesHistoryItems.group_name} IS DISTINCT FROM ${LEGACY_MODIFIER_GROUP}`,
+            ),
+          )
+          .groupBy(schema.salesHistoryItems.item_name)
+      : NONE,
+  ]);
 
-    const limitParam = c.req.query("limit");
-    const limit = limitParam ? Math.min(parseInt(limitParam, 10) || 10, 50) : 10;
+  // Gộp theo tên đã chuẩn hoá, nếu không cùng một món ra hai dòng (xem
+  // LEGACY_ITEM_ALIASES). Xếp hạng và cắt `limit` SAU khi gộp — cắt trước rồi gộp
+  // là hạng sai.
+  const merged = new Map<string, { totalQuantity: number; totalRevenue: number }>();
+  for (const row of [...legacyRows, ...liveRows]) {
+    const key = canonicalItemName(row.name);
+    const acc = merged.get(key) ?? { totalQuantity: 0, totalRevenue: 0 };
+    acc.totalQuantity += Number(row.quantity || 0);
+    acc.totalRevenue += Number(row.revenue || 0);
+    merged.set(key, acc);
+  }
 
-    // Cùng quy tắc chia nguồn như /sales — xem getLegacyCutover().
-    const cutover = useAll ? null : await getLegacyCutover(tenant.branchId);
-    const legacyEnd = cutover && startDate <= cutover ? (endDate < cutover ? endDate : cutover) : null;
-    const liveStart = cutover ? (startDate > cutover ? startDate : nextDay(cutover)) : startDate;
-    const hasLive = liveStart <= endDate;
+  // Xếp theo DOANH THU, không theo số lượng: khi có cả lịch sử thì đơn vị lẫn lộn
+  // (ly, túi, ký, và cả gram cà phê rời của hệ cũ) nên cộng/so số lượng là vô nghĩa
+  // — 21.725 gram sẽ chen lên trên 8.335 ly. Danh sách vẫn hiện cả hai số.
+  const data = [...merged.entries()]
+    .map(([name, v]) => ({ name, ...v }))
+    .sort((a, b) => b.totalRevenue - a.totalRevenue)
+    .slice(0, limit);
 
-    const [liveRows, legacyRows] = await Promise.all([
-      hasLive
-        ? db
-            .select({
-              name: schema.orderItems.name,
-              quantity: sum(schema.orderItems.quantity),
-              revenue: sum(schema.orderItems.total),
-            })
-            .from(schema.orderItems)
-            // innerJoin thay cho `inArray(orderIds)`: khoảng dài sẽ đụng trần 65535
-            // tham số của Postgres.
-            .innerJoin(schema.orders, eq(schema.orders.id, schema.orderItems.order_id))
-            .where(
-              and(
-                ordersCondition,
-                eq(schema.orders.status, "completed"),
-                ordersInVnRange(liveStart, endDate),
-              ),
-            )
-            .groupBy(schema.orderItems.name)
-        : Promise.resolve([]),
-      legacyEnd
-        ? db
-            .select({
-              name: schema.salesHistoryItems.item_name,
-              quantity: sum(schema.salesHistoryItems.quantity),
-              revenue: sum(schema.salesHistoryItems.revenue),
-            })
-            .from(schema.salesHistoryItems)
-            .where(
-              and(
-                eq(schema.salesHistoryItems.branch_id, tenant.branchId),
-                gte(schema.salesHistoryItems.business_date, startDate),
-                lte(schema.salesHistoryItems.business_date, legacyEnd),
-                // POS cũ ghi tuỳ chọn ("Nhiều đường", "Ít đá"…) thành dòng món giá 0đ.
-                // Hệ mới để chúng ở `order_item_modifiers` — bảng khác, không lọt vào
-                // đây. Không loại ra thì "Nhiều đường" chen lên top món bán chạy.
-                //
-                // IS DISTINCT FROM chứ không phải `<>`: cột nullable, mà `NULL <> 'x'`
-                // ra NULL nên món thiếu nhóm sẽ bị loại im lặng.
-                sql`${schema.salesHistoryItems.group_name} IS DISTINCT FROM ${LEGACY_MODIFIER_GROUP}`,
-              ),
-            )
-            .groupBy(schema.salesHistoryItems.item_name)
-        : Promise.resolve([]),
-    ]);
-
-    // Gộp theo tên đã chuẩn hoá, nếu không cùng một món ra hai dòng (xem
-    // LEGACY_ITEM_ALIASES). Xếp hạng và cắt `limit` SAU khi gộp — cắt trước rồi gộp
-    // là hạng sai.
-    const merged = new Map<string, { totalQuantity: number; totalRevenue: number }>();
-    for (const row of [...legacyRows, ...liveRows]) {
-      const key = canonicalItemName(row.name);
-      const acc = merged.get(key) ?? { totalQuantity: 0, totalRevenue: 0 };
-      acc.totalQuantity += Number(row.quantity || 0);
-      acc.totalRevenue += Number(row.revenue || 0);
-      merged.set(key, acc);
-    }
-
-    // Xếp theo DOANH THU, không theo số lượng: khi có cả lịch sử thì đơn vị lẫn lộn
-    // (ly, túi, ký, và cả gram cà phê rời của hệ cũ) nên cộng/so số lượng là vô nghĩa
-    // — 21.725 gram sẽ chen lên trên 8.335 ly. Danh sách vẫn hiện cả hai số.
-    const data = [...merged.entries()]
-      .map(([name, v]) => ({ name, ...v }))
-      .sort((a, b) => b.totalRevenue - a.totalRevenue)
-      .slice(0, limit);
-
-    return c.json({ success: true, data });
-  },
-);
+  return c.json({ success: true, data });
+});
 
 export { reports };

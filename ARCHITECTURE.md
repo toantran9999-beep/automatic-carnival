@@ -19,11 +19,11 @@
 | `app.ts` | Mount tất cả route Hono + CORS (`CORS_ORIGINS`) + rate-limit. |
 | `routes/` | `auth, branches, menu, tables, spaces, orders, payments, inventory, staff, reports, settings, uploads, ai-images, shifts, tts…` (kitchen/loyalty/coupons/customer đã gỡ 28/10/2026; `invoices`, duyệt phiên khách, gán phục vụ cho bàn gỡ 14/12/2026, bảng DB `invoices`/`table_assignments` vẫn còn, rỗng). |
 | `services/` | `order.service` (tạo đơn + trừ kho + snapshot unit + hủy đơn), `session.service` (phiên bàn: create/approve/end), `inventory.service`. |
-| `middleware/` | `auth` (JWT), `tenant` (đọc `x-branch-id` → tenant), `rbac` (`requirePermission`), `error-handler`, `rate-limit`. |
-| `lib/` | `r2` (`storeUpload`/`deleteUpload` — R2 nếu cấu hình, ngược lại lưu cục bộ volume), `i18n` (`t(c,key)`), `logger`, `redis`, `id`, `timezone`, `branch-scope` (kiểm mã gửi lên có thuộc chi nhánh không, đổi trường gửi lên sang cột; dùng cho mọi route viết lại từ 30/12/2026). |
+| `middleware/` | `auth` (JWT), `tenant` (đọc `x-branch-id` → tenant; `requireBranch`, `hasGlobalAccess`), `rbac` (`requirePermission`), `error-handler`, `rate-limit`. |
+| `lib/` | `r2` (`storeUpload` — R2 nếu cấu hình, ngược lại lưu cục bộ volume; quán đang lưu cục bộ), `i18n` (`t(c,key)`), `logger`, `redis`, `id`, `timezone` (`vnDayStart`/`vnDayEnd`: ngày theo giờ VN), `branch-scope` (kiểm mã gửi lên có thuộc chi nhánh không, đổi trường gửi lên sang cột; dùng cho mọi route viết lại từ 30/12/2026). |
 | `ws/` | `manager` (publish theo channel `branch:<id>`), `handlers`. |
 
-**Quy ước route:** mỗi route tự gắn `authMiddleware + tenantMiddleware`. Phân quyền: `requirePermission("menu:read"...)`. Phạm vi chi nhánh qua header `x-branch-id`; report hỗ trợ `?allBranches=true` cho org_admin/super_admin (`reports.ts` → `resolveReportScope`).
+**Quy ước route:** mỗi route tự gắn `authMiddleware + tenantMiddleware`. Phân quyền: `requirePermission("menu:read"...)`. Phạm vi chi nhánh qua header `x-branch-id`; report hỗ trợ `?allBranches=true` cho org_admin/super_admin (`reports.ts` → `reportScope`).
 
 ## 3. apps/web/src — Frontend
 
@@ -56,7 +56,7 @@
 ## 4. packages
 
 - **db** — `schema/{enums,tenants,auth,tables,menu,orders,loyalty,inventory,payments,staff,coupons,register}.ts`; `drizzle/` migrations + `meta/`; `seed.ts` (⚠️ TRUNCATE toàn bộ rồi seed — KHÔNG chạy trên prod); `migrate.ts`; `setup-coffee-modifiers.ts` (script một lần dựng nhóm tùy chọn cà phê + gộp "(nhẹ)").
-- **validators** — zod schema cho mọi input: `menu.ts`, `inventory.ts`, `common.ts`, phần còn lại ở `index.ts` (`index.ts` xuất lại tất cả).
+- **validators** — zod schema cho mọi input: `branch.ts` (quán, chi nhánh, trang Cài đặt), `menu.ts`, `inventory.ts`, `report.ts`, `common.ts`, phần còn lại ở `index.ts` (`index.ts` xuất lại tất cả).
 - **config** — `index.ts` chứa **`PERMISSIONS`** (quyền theo vai trò) + state machine trạng thái đơn.
 - **ui** — shadcn components. **types** — kiểu WS dùng chung.
 - **postcss-compat** (`packages/postcss-compat/`) — plugin PostCSS nội bộ **`@restai/postcss-compat`**, hạ cấp CSS build cho WebView cũ trên máy POS Android. Chi tiết ở mục 7.
@@ -132,7 +132,7 @@
 
 - **Kho ⇄ bot Quản Gia** (06/12/2026): bot @todaadsbot đã ghi phiếu nhập từ Nhật ký 22h qua `POST /inventory/receipts` (`reference` = `toda-agent #id`, tài khoản `branch_manager` riêng). Đợt này thêm: `POST /inventory/stocktake` — kiểm kê theo **số đếm thật**, máy chủ tự tính lệch trong transaction `FOR UPDATE`, ghi `adjustment` có dấu với `reference='Kiểm kê'` (lệch 0 vẫn ghi để biết ngày kiểm kê gần nhất); `GET /inventory/report?startDate&endDate` — nhập (tiền thật theo `unit_cost`) / tiêu hao (**ước tính** = consumption × `cost_per_unit` hiện tại, trừ phần hoàn do hủy đơn) / hủy / lệch kiểm kê theo từng mặt hàng, ngày VN so bằng `AT TIME ZONE 'Asia/Ho_Chi_Minh'` (không `to_char` từng dòng — bảng movements >100k dòng); `/alerts` nay lọc `is_active AND track_stock AND min_stock>0`. Dọn số liệu một lần: `packages/db/src/fix-kho-2026-12.ts` (Ống hút co đen gói→cái ×80, gỡ định lượng Gas Soda 160 *viên*/ly chờ anh Toàn báo số thật, tắt theo dõi Nước đá/Bình nước lọc/Hạt …). ⚠️ Kiểm kê qua tab Xuất kho cũ (`/issues` type adjustment) KHÔNG gắn `reference='Kiểm kê'` nên báo cáo không nhận là kiểm kê.
 
-- **Bộ so sánh máy chủ cũ / mới** (27/12/2026, `scripts/so-sanh/`): lưới an toàn trước khi viết lại phần máy chủ. Hai bản API chạy cạnh nhau trong Docker trên máy local, hai kho giống hệt, cùng ~1.700 lượt bấm; so câu trả lời, tin phát cho quầy (Redis) và mọi dòng DB thay đổi. `chay.sh --thu-bo` tự kiểm: cũ với cũ phải giống, 7 lỗi cố ý phải bắt đủ. **Viết lại đường nào thì chạy bộ này trước khi push**; đường chưa có thao tác thì thêm vào `kich-ban.ts` trước. Cách dùng và giới hạn: `scripts/so-sanh/README.md`.
+- **Bộ so sánh máy chủ cũ / mới** (27/12/2026, `scripts/so-sanh/`): lưới an toàn trước khi viết lại phần máy chủ. Hai bản API chạy cạnh nhau trong Docker trên máy local, hai kho giống hệt, cùng ~2.300 lượt bấm (dữ liệu thật ~2.900); so câu trả lời kể cả dòng đầu (CORS, giới hạn lượt), tin phát cho quầy (Redis) và mọi dòng DB thay đổi. `chay.sh --thu-bo` tự kiểm: cũ với cũ phải giống, 9 lỗi cố ý phải bắt đủ. **Viết lại đường nào thì chạy bộ này trước khi push**; đường chưa có thao tác thì thêm vào `kich-ban.ts` trước. Cách dùng và giới hạn: `scripts/so-sanh/README.md`.
 
 ## 7. [ĐÃ TẮT 2026-07-04] Tương thích WebView cũ trên máy POS Android
 
@@ -202,7 +202,7 @@ grep -c -- '--tw-translate-x:0' "$f"   # phải >= 1 (default đã đổ xuống
 - **Deploy web xong máy POS báo "Failed to load chunk /_next/static/chunks/….js"** = kẹt cache, KHÔNG phải máy hỏng. HTML bản cũ do service worker phục vụ đi đòi file JS mà build mới đã xoá. Từ 2026-07-27 app **tự chữa** (xoá cache + gỡ SW + tải lại, có chốt chống lặp ở `global-error.tsx` / `(dashboard)/error.tsx`) và `sw.js` điều hướng đã đổi sang **ưu tiên mạng, hạn chờ 2 giây**. Máy nào lỡ kẹt từ trước bản vá thì chữa tay: Cài đặt → Ứng dụng → TODA POS Quầy → Bộ nhớ → **Xoá bộ nhớ đệm** (không khỏi mới **Xoá dữ liệu** — sẽ phải đăng nhập + quét lại QR kết nối). ⚠️ Đổi chiến lược cache trong `sw.js` thì **phải tăng số bản** `toda-pos-shell-vN`.
 - **seed.ts TRUNCATE** sạch DB — chỉ cho DB trống. Backup `pg_dump` trước khi đụng DB (`/root/menu-backups`, `/root/db-backup-*`).
 - **Phân quyền**: server ở `packages/config/src/index.ts` (`PERMISSIONS`); ẩn nav ở `(dashboard)/layout.tsx` (`allowedPaths`). Sửa 1 vai trò nhớ sửa cả 2 nơi.
-- **Upload**: `lib/r2.ts` `storeUpload`/`deleteUpload`. Volume `uploadsdata` mount api(rw)/web(ro)/caddy(ro `/srv/uploads`).
+- **Upload**: `lib/r2.ts` `storeUpload`. Volume `uploadsdata` mount api(rw)/web(ro)/caddy(ro `/srv/uploads`).
 - **Theme**: đổi accent mặc định → sửa **cùng lúc 4 chỗ**: `--accent-runtime` (globals.css), `DEFAULT_ACCENT`/`ACCENTS` (theme-store), giá trị dự phòng trong `lib/accent-tokens.ts` và script đầu trang ở `app/layout.tsx`. Lệch là chớp màu khi mở trang. Đổi nền `--card`/`--background` thì sửa cả `card`/`page` trong `accent-tokens.ts`.
 - **CRLF**: `.gitattributes` ép LF; local đặt `git config core.autocrlf false`.
 - **Thêm package workspace mới** (packages/xxx): nhớ copy `package.json` vào cả `Dockerfile.web` và `Dockerfile.api` (xem mục 7).

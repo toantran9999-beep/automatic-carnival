@@ -1,21 +1,27 @@
+import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 
-interface RateLimitEntry {
-  count: number;
-  resetAt: number;
-}
+/** Đếm trong bộ nhớ của tiến trình: máy chủ chỉ chạy một bản, khởi động lại thì đếm lại từ đầu. */
+const windows = new Map<string, { used: number; endsAt: number }>();
 
-const store = new Map<string, RateLimitEntry>();
-
-// Clean up expired entries every 5 minutes
+// Mỗi 5 phút dọn những khoá đã hết giờ, không thì mỗi địa chỉ từng ghé qua nằm lại mãi.
 setInterval(() => {
   const now = Date.now();
-  for (const [key, entry] of store) {
-    if (entry.resetAt <= now) store.delete(key);
-  }
-}, 5 * 60 * 1000);
+  for (const [key, w] of windows) if (w.endsAt <= now) windows.delete(key);
+}, 5 * 60_000);
 
 /**
+ * Địa chỉ mạng của máy gọi. Lấy phần tử CUỐI của X-Forwarded-For: phần đó do Caddy của mình
+ * ghi thêm nên tin được, còn phần đầu là máy khách tự khai, giả được.
+ */
+function clientIp(c: Context): string {
+  const hops = (c.req.header("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return hops.at(-1) || c.req.header("x-real-ip") || "unknown";
+}
+
+/**
+ * Chặn bấm dồn: quá `maxRequests` lượt trong `windowMs` thì trả 429 tới hết khoảng đó.
+ *
  * `keyFn` — đổi thứ dùng làm khoá đếm, mặc định là IP.
  *
  * ⚠️ Cả quán dùng chung MỘT địa chỉ mạng. Với những đường dễ bị dò (ví dụ nhập
@@ -29,40 +35,21 @@ export function rateLimiter(
   keyFn?: (c: any) => string | undefined,
 ) {
   return createMiddleware(async (c, next) => {
-    // Lấy IP phần TỬ CUỐI của X-Forwarded-For — giá trị do reverse proxy (Caddy) của
-    // ta thêm vào là đáng tin; phần tử đầu do client tự gửi nên spoof được.
-    const xff = c.req.header("x-forwarded-for");
-    const parts = xff?.split(",").map((s) => s.trim()).filter(Boolean);
-    const ip =
-      (parts && parts.length > 0 ? parts[parts.length - 1] : undefined) ||
-      c.req.header("x-real-ip") ||
-      "unknown";
-
-    const key = `${prefix}:${keyFn?.(c) || ip}`;
+    const key = `${prefix}:${keyFn?.(c) || clientIp(c)}`;
     const now = Date.now();
-    let entry = store.get(key);
 
-    if (!entry || entry.resetAt <= now) {
-      entry = { count: 0, resetAt: now + windowMs };
-      store.set(key, entry);
-    }
-
-    entry.count++;
+    let w = windows.get(key);
+    if (!w || w.endsAt <= now) windows.set(key, (w = { used: 0, endsAt: now + windowMs }));
+    w.used += 1;
 
     c.header("X-RateLimit-Limit", String(maxRequests));
-    c.header("X-RateLimit-Remaining", String(Math.max(0, maxRequests - entry.count)));
-    c.header("X-RateLimit-Reset", String(Math.ceil(entry.resetAt / 1000)));
+    c.header("X-RateLimit-Remaining", String(Math.max(0, maxRequests - w.used)));
+    c.header("X-RateLimit-Reset", String(Math.ceil(w.endsAt / 1000)));
 
-    if (entry.count > maxRequests) {
-      return c.json(
-        {
-          success: false,
-          error: { code: "RATE_LIMITED", message: "Demasiadas solicitudes, intenta más tarde" },
-        },
-        429,
-      );
-    }
-
-    return next();
+    if (w.used <= maxRequests) return next();
+    return c.json(
+      { success: false, error: { code: "RATE_LIMITED", message: "Demasiadas solicitudes, intenta más tarde" } },
+      429,
+    );
   });
 }

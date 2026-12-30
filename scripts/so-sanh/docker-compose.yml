@@ -17,6 +17,7 @@ x-api-env: &api-env
   JWT_SECRET: so-sanh-access
   JWT_REFRESH_SECRET: so-sanh-refresh
   LOG_LEVEL: warn
+  CORS_ORIGINS: http://web.so-sanh,http://may-khac.so-sanh
   LOCAL_UPLOAD_DIR: /tmp/uploads
   PUBLIC_UPLOAD_URL: /uploads
   PUBLIC_API_URL: http://api.so-sanh

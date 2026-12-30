@@ -4,7 +4,7 @@ import { zValidator } from "@hono/zod-validator";
 import { eq, and, inArray, asc, desc, gte, sum, isNotNull } from "drizzle-orm";
 import { db, schema } from "@restai/db";
 import type { TenantContext } from "@restai/types";
-import { peruStartOfDay } from "../lib/timezone.js";
+import { vnDayStart } from "../lib/timezone.js";
 import {
   createCategorySchema,
   createMenuItemSchema,
@@ -196,7 +196,7 @@ menu.get("/best-sellers", canRead, async (c) => {
 
   const days = Math.min(Math.max(Number(s.best_sellers_days ?? 30) || 30, 1), 365);
   const limit = Math.min(Math.max(Number(s.best_sellers_limit ?? 10) || 10, 3), 30);
-  const since = new Date(peruStartOfDay().getTime() - (days - 1) * 24 * 60 * 60 * 1000);
+  const since = new Date(vnDayStart().getTime() - (days - 1) * 24 * 60 * 60 * 1000);
 
   const rows = await db
     .select({

@@ -1,46 +1,38 @@
 import { Hono } from "hono";
-import type { AppEnv } from "./types.js";
 import { cors } from "hono/cors";
+import { logger as requestLog } from "hono/logger";
 import { secureHeaders } from "hono/secure-headers";
-import { logger } from "hono/logger";
-
-// Import middleware
+import type { AppEnv } from "./types.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { rateLimiter } from "./middleware/rate-limit.js";
-
-// Import routes
-import { health } from "./routes/health.js";
+import { aiImages } from "./routes/ai-images.js";
 import { auth } from "./routes/auth.js";
 import { branches } from "./routes/branches.js";
+import { health } from "./routes/health.js";
+import { inventory } from "./routes/inventory.js";
 import { menu } from "./routes/menu.js";
-import { tables } from "./routes/tables.js";
-import { spaces } from "./routes/spaces.js";
 import { orders } from "./routes/orders.js";
 import { payments } from "./routes/payments.js";
-import { inventory } from "./routes/inventory.js";
-import { staff } from "./routes/staff.js";
+import { perf } from "./routes/perf.js";
 import { reports } from "./routes/reports.js";
 import { settings } from "./routes/settings.js";
-import { uploads } from "./routes/uploads.js";
-import { aiImages } from "./routes/ai-images.js";
 import { shifts } from "./routes/shifts.js";
+import { spaces } from "./routes/spaces.js";
+import { staff } from "./routes/staff.js";
+import { tables } from "./routes/tables.js";
 import { tts } from "./routes/tts.js";
-import { perf } from "./routes/perf.js";
+import { uploads } from "./routes/uploads.js";
 
-const CORS_ORIGINS = process.env.CORS_ORIGINS
-  ? process.env.CORS_ORIGINS.split(",")
-  : ["http://localhost:3000"];
+/** Địa chỉ web được phép gọi API từ trình duyệt, ngăn bằng dấu phẩy. Web lạ nhận địa chỉ đầu tiên, tức bị chặn. */
+const WEB_ORIGINS = (process.env.CORS_ORIGINS || "http://localhost:3000").split(",");
 
-const app = new Hono<AppEnv>();
+export const app = new Hono<AppEnv>();
+app.onError(errorHandler);
 
-// Global middleware
 app.use(
   "*",
   cors({
-    origin: (origin) => {
-      if (CORS_ORIGINS.includes(origin)) return origin;
-      return CORS_ORIGINS[0];
-    },
+    origin: (origin) => (WEB_ORIGINS.includes(origin) ? origin : WEB_ORIGINS[0]),
     credentials: true,
     // ⚠️ THÊM HEADER MỚI Ở `apiFetch` THÌ PHẢI KHAI VÀO ĐÂY.
     // Trình duyệt hỏi trước (preflight) rồi mới gửi; header lạ là nó CHẶN NGAY
@@ -48,21 +40,14 @@ app.use(
     // "Failed to fetch" chứ không thấy mã lỗi nào để lần ra.
     // Thử bằng curl/script chạy trên máy chủ sẽ KHÔNG bắt được lỗi này: đường đó
     // không đi qua CORS. Đã trả giá 20/09/2026 với `x-orders-gate`.
-    allowHeaders: [
-      "Content-Type",
-      "Authorization",
-      "X-Requested-With",
-      "X-Branch-Id",
-      "X-Orders-Gate",
-    ],
+    allowHeaders: ["Content-Type", "Authorization", "X-Requested-With", "X-Branch-Id", "X-Orders-Gate"],
     allowMethods: ["GET", "HEAD", "PUT", "POST", "DELETE", "PATCH", "OPTIONS"],
-    maxAge: 86400,
-  })
+    maxAge: 24 * 60 * 60,
+  }),
+  secureHeaders(),
+  requestLog(),
+  rateLimiter(100, 60_000, "global"),
 );
-app.use("*", secureHeaders());
-app.use("*", logger());
-app.onError(errorHandler);
-app.use("*", rateLimiter(100, 60_000, "global"));
 app.use("/api/auth/*", rateLimiter(20, 60_000, "auth"));
 // Mỗi phiếu đọc tốn vài giây CPU trên máy 2 nhân đang bán hàng — chặn trước khi
 // một máy quầy kẹt vòng lặp kéo sập cả POS.
@@ -72,11 +57,9 @@ app.use("/api/auth/*", rateLimiter(20, 60_000, "auth"));
 // dồn CPU dù có bao nhiêu yêu cầu.
 app.use("/api/tts/*", rateLimiter(120, 60_000, "tts"));
 
-// Public routes
+// Mỗi nhóm tự kiểm vé và quyền trong tệp của nó; chỉ /health và /api/auth là mở.
 app.route("/health", health);
 app.route("/api/auth", auth);
-
-// Protected routes (auth middleware applied within each route module)
 app.route("/api/branches", branches);
 app.route("/api/menu", menu);
 app.route("/api/tables", tables);
@@ -92,6 +75,3 @@ app.route("/api/ai-images", aiImages);
 app.route("/api/shifts", shifts);
 app.route("/api/tts", tts);
 app.route("/api/perf", perf);
-
-export type AppType = typeof app;
-export { app };

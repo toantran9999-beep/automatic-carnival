@@ -19,6 +19,7 @@ const MAT_KHAU = "thu-nghiem-123";
 const KHOA_CAU = "khoa-cau-thu-nghiem";
 const VAI_TRO: Record<string, string> = { admin: "org_admin", quanly: "branch_manager", thungan: "cashier", phucvu: "waiter", bep: "kitchen" };
 const EMAIL = (vai: string) => `ss-${vai}@so-sanh.test`;
+const KHONG_CO = "00000000-0000-4000-8000-000000000000";
 const bam = (s: string) => createHash("sha1").update(s).digest("hex").slice(0, 12);
 
 // ───────────────────────── Dựng kho ─────────────────────────
@@ -120,12 +121,22 @@ async function nhanDoi() {
 }
 
 // ───────────────────────── Bắn thao tác ─────────────────────────
-interface Ghi { kb: string; nhan: string; duong: string; ma: number; than: any; tin: string[] }
+interface Ghi { kb: string; nhan: string; duong: string; ma: number; than: any; dau: any; tin: string[] }
+
+/** Dòng đầu của câu trả lời (CORS, giới hạn lượt, kiểu dữ liệu…): trình duyệt chặn hay cho là do đây. */
+function dongDau(h: Headers) {
+  const ra: any = Object.fromEntries([...h].filter(([k]) => k !== "date" && k !== "content-length"));
+  // Giờ hết hạn đếm lượt: hai bản lệch nhau vài phần giây, chỉ kiểm nó nằm trong khoảng hợp lý.
+  const con = Number(ra["x-ratelimit-reset"]) - Date.now() / 1000;
+  if ("x-ratelimit-reset" in ra) ra["x-ratelimit-reset"] = con > -1 && con <= 61 ? "<trong 1 phút>" : con > 0 && con <= 301 ? "<trong 5 phút>" : `<lạ: ${con}>`;
+  return ra;
+}
 
 class MayThu implements May {
   ghi: Ghi[] = [];
   kb = "";
   private so = 0;
+  private datCuoi = 0;
   private tinCho: any[] = [];
   private ve: Record<string, string> = {};
   constructor(private goc: string, public chiNhanh: string, public dulieu: DuLieu, public ch: ChuanHoa, private khop: (m: string, p: string) => string) {}
@@ -136,6 +147,11 @@ class MayThu implements May {
       const u = users.find((x) => x.email === EMAIL(vai));
       this.ve[vai] = await sign({ sub: u.id, org, role, branches: [this.chiNhanh], iat: now, exp: now + 3600 }, process.env.JWT_SECRET!);
     }
+    // Ba vé đặc biệt: chủ hệ thống, khách quét QR (luồng cũ), và vé ký đúng nhưng đã hết giờ.
+    const chu = users.find((x) => x.email === EMAIL("admin"))!.id;
+    this.ve.chu_he_thong = await sign({ sub: chu, org, role: "super_admin", branches: [], iat: now, exp: now + 3600 }, process.env.JWT_SECRET!);
+    this.ve.khach_qr = await sign({ sub: KHONG_CO, org, role: "customer", branch: this.chiNhanh, table: KHONG_CO, iat: now, exp: now + 3600 }, process.env.JWT_SECRET!);
+    this.ve.het_gio = await sign({ sub: chu, org, role: "org_admin", branches: [], iat: now - 7200, exp: now - 3600 }, process.env.JWT_SECRET!);
     // Nghe mọi tin máy chủ phát cho quầy (in phiếu, đổi trạng thái bàn). Lệch ở đây là
     // quầy không in, dù câu trả lời trên màn hình vẫn đúng.
     const r = new Redis(redis);
@@ -143,33 +159,54 @@ class MayThu implements May {
     await r.psubscribe("*");
   }
 
-  /** Một máy quầy thật nối websocket: báo đúng vé, sai vé, và nhận được tin. */
-  async thuWs() {
+  /** Nối websocket như một máy quầy thật, gửi lần lượt từng câu, giữ lại mọi tin nhận được. */
+  private async noiWs(gui: string[]) {
     const ws = new WebSocket(this.goc.replace("http", "ws") + "/ws");
     const nhan: any[] = [];
     ws.onmessage = (e) => nhan.push(JSON.parse(String(e.data)));
     await new Promise((x, loi) => { ws.onopen = x; ws.onerror = loi; });
-    for (const g of ["khong phai json", JSON.stringify({ type: "ping" }), JSON.stringify({ type: "la" }), JSON.stringify({ type: "join", room: "x" }), JSON.stringify({ type: "auth" }), JSON.stringify({ type: "auth", token: "sai" }), JSON.stringify({ type: "auth", token: this.ve.thungan })]) { ws.send(g); await Bun.sleep(40); }
+    for (const g of gui) { ws.send(g); await Bun.sleep(40); }
     return { ws, nhan };
+  }
+
+  /** Ai nối vào thì nghe được gì: sai vé, đúng vé, vào rồi thoát, vào lại, khách QR, chủ không gắn chi nhánh. */
+  async thuWs() {
+    const vao = (vai: string) => JSON.stringify({ type: "auth", token: this.ve[vai] });
+    const som = await this.noiWs([vao("phucvu"), vao("phucvu")]); // vào hai lần rồi thoát: phòng trống phải mở lại được
+    som.ws.close();
+    await Bun.sleep(100);
+    const ds = [som];
+    ds.push(await this.noiWs(["khong phai json", ...[{ type: "ping" }, { type: "la" }, {}, { type: "join", room: "x" }, { type: "leave", room: "x" }, { type: "auth" }, { type: "auth", token: "sai" }, { type: "auth", token: this.ve.het_gio }].map((x) => JSON.stringify(x)), vao("thungan")]));
+    ds.push(await this.noiWs([vao("khach_qr")]), await this.noiWs([vao("chu_he_thong")]), await this.noiWs([]));
+    const thoat = await this.noiWs([vao("phucvu")]); // thoát khi phòng còn người: người còn lại vẫn phải nghe
+    thoat.ws.close();
+    ds.push(thoat);
+    return ds.map((d) => d.nhan);
   }
 
   async nghi(ms = 120) { await Bun.sleep(ms); }
 
-  async goi(vai: Vai, method: string, path: string, body?: any, them: { headers?: Record<string, string>; form?: FormData } = {}) {
+  // Danh sách "chưa in" chỉ lấy đơn cũ hơn 45 giây tính theo giờ lúc hỏi. Hỏi đúng lúc một đơn
+  // vắt qua mốc thì hai bản trả lời khác nhau dù code y hệt.
+  async choQuaMocIn() { await Bun.sleep(Math.max(0, this.datCuoi + 47_000 - Date.now())); }
+
+  async goi(vai: Vai, method: string, path: string, body?: any, them: { headers?: Record<string, string>; form?: FormData; tho?: string } = {}) {
     // Mỗi lượt một địa chỉ mạng giả, không thì vướng giới hạn 100 lượt/phút.
     this.so++;
     const headers: Record<string, string> = { "x-forwarded-for": `10.${(this.so >> 16) & 255}.${(this.so >> 8) & 255}.${this.so & 255}`, "x-branch-id": this.chiNhanh, ...them.headers };
     if (this.ve[vai] && !headers.Authorization) headers.Authorization = `Bearer ${this.ve[vai]}`;
-    if (body !== undefined && !them.form) headers["content-type"] = "application/json";
-    let ma = 0, than: any;
+    if ((body !== undefined || them.tho !== undefined) && !them.form) headers["content-type"] = "application/json";
+    if (method === "POST" && path.includes("/orders")) this.datCuoi = Date.now();
+    let ma = 0, than: any, dau: any = null;
     try {
-      const r = await fetch(this.goc + path, { method, headers, body: them.form ?? (body === undefined ? undefined : JSON.stringify(body)), signal: AbortSignal.timeout(20_000) });
+      const r = await fetch(this.goc + path, { method, headers, body: them.form ?? them.tho ?? (body === undefined ? undefined : JSON.stringify(body)), signal: AbortSignal.timeout(20_000) });
       ma = r.status;
+      dau = dongDau(r.headers);
       const t = await r.text();
       try { than = JSON.parse(t); } catch { than = t ? { chu: t.slice(0, 500), kieu: r.headers.get("content-type") } : null; }
     } catch (e) { than = { loiMang: String(e) }; }
     this.ch.nguCanh = `lượt ${this.so}`;
-    this.ghi.push({ kb: this.kb, nhan: `${vai} ${method} ${this.ch.chuoi(path)}`, duong: this.khop(method, path), ma, than: this.ch.doi(than), tin: [] });
+    this.ghi.push({ kb: this.kb, nhan: `${vai} ${method} ${this.ch.chuoi(path)}`, duong: this.khop(method, path), ma, than: this.ch.doi(than), dau, tin: [] });
     return than;
   }
 
@@ -232,7 +269,7 @@ async function cham() {
     }
     dongMau.set(b, s);
   }));
-  coSan.add("00000000-0000-4000-8000-000000000000");
+  coSan.add(KHONG_CO);
   const users = await mau`select id, email, organization_id from users where email like 'ss-%@so-sanh.test'`;
   const [ub] = await mau`select branch_id from user_branches where user_id=${users[0]!.id}`;
   const cn = ub!.branch_id as string;
@@ -291,7 +328,7 @@ async function cham() {
     const n = Math.max(cu.ghi.length, moi.ghi.length);
     for (let i = a0; i < n; i++) {
       const [x, y] = [cu.ghi[i], moi.ghi[i]];
-      const d = soLech({ goi: x?.nhan, ma: x?.ma, than: x?.than }, { goi: y?.nhan, ma: y?.ma, than: y?.than });
+      const d = soLech({ goi: x?.nhan, ma: x?.ma, than: x?.than, dau: x?.dau }, { goi: y?.nhan, ma: y?.ma, than: y?.than, dau: y?.dau });
       if (!d.length) continue;
       const chiThuTu = x && y && x.ma === y.ma && x.nhan === y.nhan && JSON.stringify(xepLai(x.than)) === JSON.stringify(xepLai(y.than));
       lech.push({ kb: ten, o: `${chiThuTu ? "(chỉ khác thứ tự dòng) " : ""}Lượt ${i + 1}: ${x?.nhan ?? y?.nhan}`, chiTiet: d });
@@ -300,7 +337,7 @@ async function cham() {
     if (tin.chiA.length || tin.chiB.length) lech.push({ kb: ten, o: `Tin phát cho quầy: cũ có riêng ${tin.chiA.length}, mới có riêng ${tin.chiB.length}`, chiTiet: tin.chiA.length === 1 && tin.chiB.length === 1 ? soLech(JSON.parse(tin.chiA[0]!), JSON.parse(tin.chiB[0]!)) : [...tin.chiA.slice(0, 3).map((s) => "cũ:  " + s.slice(0, 400)), ...tin.chiB.slice(0, 3).map((s) => "mới: " + s.slice(0, 400))] });
     tomTat.push(`| ${ten} | ${cu.ghi.length - a0} | ${lech.length - truoc} | ${((Date.now() - t) / 1000).toFixed(1)}s |`);
   }
-  const [wa, wb] = ws.map((w, i) => w.nhan.map((x) => JSON.stringify(hai[i]!.ch.doi(x))).sort()) as [string[], string[]];
+  const [wa, wb] = ws.map((may, i) => may.flatMap((nhan, k) => nhan.map((x) => `máy ${k + 1} ${JSON.stringify(hai[i]!.ch.doi(x))}`)).sort()) as [string[], string[]];
   const wd = hieu(wa, wb);
   if (wd.chiA.length || wd.chiB.length) lech.push({ kb: "Websocket", o: `Tin tới máy quầy: cũ có riêng ${wd.chiA.length}, mới có riêng ${wd.chiB.length}`, chiTiet: [...wd.chiA.slice(0, 3), ...wd.chiB.slice(0, 3)].map((s) => s.slice(0, 400)) });
 

@@ -1,51 +1,47 @@
 import {
-  S3Client,
-  PutObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
 } from "@aws-sdk/client-s3";
 import { mkdir, writeFile, readdir, stat, readFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 
-const R2_ACCOUNT_ID = process.env.R2_ACCOUNT_ID!;
-const R2_ACCESS_KEY_ID = process.env.R2_ACCESS_KEY_ID!;
-const R2_SECRET_ACCESS_KEY = process.env.R2_SECRET_ACCESS_KEY!;
-const R2_BUCKET_NAME = process.env.R2_BUCKET_NAME || "restai-images";
-const R2_PUBLIC_URL = process.env.R2_PUBLIC_URL!;
+/**
+ * Kho ảnh Cloudflare R2, KHÔNG bắt buộc. Quán đang để trống các biến này nên ảnh nằm ở đĩa
+ * máy chủ (xem `writeLocalOrR2`); điền đủ bốn biến thì ảnh mới sang R2.
+ */
+const env = process.env;
+const R2 = {
+  account: env.R2_ACCOUNT_ID ?? "",
+  keyId: env.R2_ACCESS_KEY_ID ?? "",
+  secret: env.R2_SECRET_ACCESS_KEY ?? "",
+  bucket: env.R2_BUCKET_NAME || "restai-images",
+  publicUrl: env.R2_PUBLIC_URL ?? "",
+};
 
 const THUMB_WIDTH = 320;
 /** Cạnh dài nhất của ảnh gốc sau khi chuẩn hoá — đủ nét cho hộp thoại món, không hơn. */
 const MAX_IMAGE_EDGE = 1280;
 
-const s3 = new S3Client({
-  region: "auto",
-  endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-  credentials: {
-    accessKeyId: R2_ACCESS_KEY_ID,
-    secretAccessKey: R2_SECRET_ACCESS_KEY,
-  },
-});
+let client: S3Client | undefined;
+/** Nối R2 khi thật sự cần tới. */
+const s3 = () =>
+  (client ??= new S3Client({
+    region: "auto",
+    endpoint: `https://${R2.account}.r2.cloudflarestorage.com`,
+    credentials: { accessKeyId: R2.keyId, secretAccessKey: R2.secret },
+  }));
 
-export async function uploadToR2(
-  key: string,
-  body: Buffer | Uint8Array,
-  contentType: string,
-) {
-  await s3.send(
-    new PutObjectCommand({
-      Bucket: R2_BUCKET_NAME,
-      Key: key,
-      Body: body,
-      ContentType: contentType,
-    }),
-  );
+async function uploadToR2(Key: string, Body: Uint8Array, ContentType: string) {
+  await s3().send(new PutObjectCommand({ Bucket: R2.bucket, Key, Body, ContentType }));
 }
 
 export async function existsInR2(key: string): Promise<boolean> {
   try {
-    await s3.send(new HeadObjectCommand({ Bucket: R2_BUCKET_NAME, Key: key }));
+    await s3().send(new HeadObjectCommand({ Bucket: R2.bucket, Key: key }));
     return true;
   } catch {
     return false;
@@ -53,17 +49,13 @@ export async function existsInR2(key: string): Promise<boolean> {
 }
 
 export async function readFromR2(key: string): Promise<Uint8Array> {
-  const res = await s3.send(new GetObjectCommand({ Bucket: R2_BUCKET_NAME, Key: key }));
+  const res = await s3().send(new GetObjectCommand({ Bucket: R2.bucket, Key: key }));
   const bytes = await res.Body!.transformToByteArray();
   return bytes;
 }
 
-export function getPublicUrl(key: string): string {
-  return `${R2_PUBLIC_URL}/${key}`;
-}
-
 export function hasR2Config(): boolean {
-  return !!(R2_ACCOUNT_ID && R2_ACCESS_KEY_ID && R2_SECRET_ACCESS_KEY && R2_PUBLIC_URL);
+  return !!(R2.account && R2.keyId && R2.secret && R2.publicUrl);
 }
 
 function localBaseDir(): string {
@@ -78,7 +70,7 @@ export async function writeLocalOrR2(
 ): Promise<string> {
   if (hasR2Config()) {
     await uploadToR2(key, body, contentType);
-    return getPublicUrl(key);
+    return `${R2.publicUrl}/${key}`;
   }
   const abs = path.join(localBaseDir(), key);
   await mkdir(path.dirname(abs), { recursive: true });
@@ -182,9 +174,9 @@ export async function listAllKeys(): Promise<string[]> {
     const keys: string[] = [];
     let continuationToken: string | undefined;
     do {
-      const res = await s3.send(
+      const res = await s3().send(
         new ListObjectsV2Command({
-          Bucket: R2_BUCKET_NAME,
+          Bucket: R2.bucket,
           ContinuationToken: continuationToken,
         }),
       );

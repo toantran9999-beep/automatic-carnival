@@ -1,165 +1,90 @@
 import { Hono } from "hono";
-import type { AppEnv } from "../types.js";
 import { zValidator } from "@hono/zod-validator";
-import { eq, and } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, schema } from "@restai/db";
-import { createBranchSchema, updateBranchSchema, idParamSchema } from "@restai/validators";
+import type { TenantContext } from "@restai/types";
+import { createBranchSchema, idParamSchema, updateBranchSchema } from "@restai/validators";
+import type { AppEnv } from "../types.js";
 import { authMiddleware } from "../middleware/auth.js";
-import { tenantMiddleware } from "../middleware/tenant.js";
+import { AppError } from "../middleware/error-handler.js";
 import { requirePermission } from "../middleware/rbac.js";
-import { t } from "../lib/i18n.js";
-import { maskBranchSecrets, maskBranchList, mergeBranchSecrets } from "../lib/branch-secrets.js";
+import { tenantMiddleware } from "../middleware/tenant.js";
+import { notFound, orNotFound, scopeOf, toColumns } from "../lib/branch-scope.js";
+import { maskBranchList, maskBranchSecrets, mergeBranchSecrets } from "../lib/branch-secrets.js";
+
+/*
+ * Danh sách chi nhánh của quán. Ở đây KHÔNG cần đang chọn chi nhánh nào (khác các route khác),
+ * nên lọc theo quán chứ không theo `x-branch-id`.
+ *
+ * ⚠️ `settings` của chi nhánh có khoá ký lệnh tiền: trả ra phải qua `maskBranch…`, ghi vào
+ * phải qua `mergeBranchSecrets`.
+ */
+
+const table = schema.branches;
 
 const branches = new Hono<AppEnv>();
+branches.use("*", authMiddleware, tenantMiddleware);
 
-branches.use("*", authMiddleware);
-branches.use("*", tenantMiddleware);
+const canRead = requirePermission("branch:read");
+const idParam = zValidator("param", idParamSchema);
 
-// GET / - List branches for current org
-branches.get("/", requirePermission("branch:read"), async (c) => {
-  const tenant = c.get("tenant") as any;
+const inOrg = (scope: TenantContext) => eq(table.organization_id, scope.organizationId);
+const ownBranch = (id: string, scope: TenantContext) => and(eq(table.id, id), inOrg(scope));
 
-  const result = await db
-    .select()
-    .from(schema.branches)
-    .where(eq(schema.branches.organization_id, tenant.organizationId));
-
-  return c.json({ success: true, data: maskBranchList(result) });
+branches.get("/", canRead, async (c) => {
+  const rows = await db.select().from(table).where(inOrg(scopeOf(c)));
+  return c.json({ success: true, data: maskBranchList(rows) });
 });
 
-// POST / - Create branch
-branches.post(
-  "/",
-  requirePermission("branch:create"),
-  zValidator("json", createBranchSchema),
-  async (c) => {
-    const body = c.req.valid("json");
-    const tenant = c.get("tenant") as any;
+branches.post("/", requirePermission("branch:create"), zValidator("json", createBranchSchema), async (c) => {
+  const { taxRate, ...body } = c.req.valid("json");
+  const scope = scopeOf(c);
 
-    // Check slug uniqueness within org
-    const existing = await db
-      .select({ id: schema.branches.id })
-      .from(schema.branches)
-      .where(
-        and(
-          eq(schema.branches.organization_id, tenant.organizationId),
-          eq(schema.branches.slug, body.slug),
-        ),
-      )
-      .limit(1);
+  // Đường dẫn chỉ cần khác nhau trong cùng một quán.
+  const sameSlug = await db.$count(table, and(inOrg(scope), eq(table.slug, body.slug)));
+  if (sameSlug > 0) throw new AppError("CONFLICT", "branch_slug_exists", 409);
 
-    if (existing.length > 0) {
-      return c.json(
-        { success: false, error: { code: "CONFLICT", message: t(c, "branch_slug_exists") } },
-        409,
-      );
-    }
+  const [created] = await db
+    .insert(table)
+    .values({ ...body, tax_rate: taxRate, organization_id: scope.organizationId })
+    .returning();
+  return c.json({ success: true, data: maskBranchSecrets(created) }, 201);
+});
 
-    const [branch] = await db
-      .insert(schema.branches)
-      .values({
-        organization_id: tenant.organizationId,
-        name: body.name,
-        slug: body.slug,
-        address: body.address,
-        phone: body.phone,
-        timezone: body.timezone,
-        currency: body.currency,
-        tax_rate: body.taxRate,
-        settings: body.settings,
-      })
-      .returning();
+branches.get("/:id", canRead, idParam, async (c) => {
+  const [row] = await db.select().from(table).where(ownBranch(c.req.valid("param").id, scopeOf(c)));
+  return c.json({ success: true, data: maskBranchSecrets(orNotFound(row, "branch_not_found")) });
+});
 
-    return c.json({ success: true, data: maskBranchSecrets(branch) }, 201);
-  },
-);
-
-// GET /:id
-branches.get(
-  "/:id",
-  requirePermission("branch:read"),
-  zValidator("param", idParamSchema),
-  async (c) => {
-    const { id } = c.req.valid("param");
-    const tenant = c.get("tenant") as any;
-
-    const [branch] = await db
-      .select()
-      .from(schema.branches)
-      .where(
-        and(
-          eq(schema.branches.id, id),
-          eq(schema.branches.organization_id, tenant.organizationId),
-        ),
-      )
-      .limit(1);
-
-    if (!branch) {
-      return c.json(
-        { success: false, error: { code: "NOT_FOUND", message: t(c, "branch_not_found") } },
-        404,
-      );
-    }
-
-    return c.json({ success: true, data: maskBranchSecrets(branch) });
-  },
-);
-
-// PATCH /:id
 branches.patch(
   "/:id",
   requirePermission("branch:update"),
-  zValidator("param", idParamSchema),
+  idParam,
   zValidator("json", updateBranchSchema),
   async (c) => {
-    const { id } = c.req.valid("param");
     const body = c.req.valid("json");
-    const tenant = c.get("tenant") as any;
+    const own = ownBranch(c.req.valid("param").id, scopeOf(c));
 
-    const updateData: Record<string, any> = { updated_at: new Date() };
-    if (body.name !== undefined) updateData.name = body.name;
-    if (body.slug !== undefined) updateData.slug = body.slug;
-    if (body.address !== undefined) updateData.address = body.address;
-    if (body.phone !== undefined) updateData.phone = body.phone;
-    if (body.timezone !== undefined) updateData.timezone = body.timezone;
-    if (body.currency !== undefined) updateData.currency = body.currency;
-    if (body.taxRate !== undefined) updateData.tax_rate = body.taxRate;
+    const changes = toColumns(body, {
+      name: "name",
+      slug: "slug",
+      address: "address",
+      phone: "phone",
+      timezone: "timezone",
+      currency: "currency",
+      taxRate: "tax_rate",
+    });
     if (body.settings !== undefined) {
       // Client không bao giờ nhận được khóa bí mật (đã che ở GET), nên nó gửi lên
       // chuỗi rỗng. Ghi thẳng là xoá sổ khóa MoMo/SePay chỉ vì ai đó sửa số điện
       // thoại chi nhánh — phải ghép lại với giá trị đang lưu.
-      const [existing] = await db
-        .select({ settings: schema.branches.settings })
-        .from(schema.branches)
-        .where(
-          and(
-            eq(schema.branches.id, id),
-            eq(schema.branches.organization_id, tenant.organizationId),
-          ),
-        )
-        .limit(1);
-      updateData.settings = mergeBranchSecrets(body.settings, existing?.settings);
+      const [current] = await db.select({ settings: table.settings }).from(table).where(own);
+      if (!current) throw notFound("branch_not_found");
+      changes.settings = mergeBranchSecrets(body.settings, current.settings);
     }
 
-    const [updated] = await db
-      .update(schema.branches)
-      .set(updateData)
-      .where(
-        and(
-          eq(schema.branches.id, id),
-          eq(schema.branches.organization_id, tenant.organizationId),
-        ),
-      )
-      .returning();
-
-    if (!updated) {
-      return c.json(
-        { success: false, error: { code: "NOT_FOUND", message: t(c, "branch_not_found") } },
-        404,
-      );
-    }
-
-    return c.json({ success: true, data: maskBranchSecrets(updated) });
+    const [updated] = await db.update(table).set({ ...changes, updated_at: new Date() }).where(own).returning();
+    return c.json({ success: true, data: maskBranchSecrets(orNotFound(updated, "branch_not_found")) });
   },
 );
 

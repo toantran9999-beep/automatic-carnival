@@ -53,15 +53,15 @@ bình thường.** Bên web gọi bằng `apiFetchBlob` (cùng file `fetcher.ts`
 
 **Hiện trạng:** `AppError` có sẵn ở
 [middleware/error-handler.ts](apps/api/src/middleware/error-handler.ts) nhưng
-mới có `menu.ts` và `inventory.ts` dùng (30/12/2026) — các route còn lại đang viết
-tay ~97 chỗ `return c.json({ success: false, ... }, 4xx)`. Dùng sẵn `notFound(khoá)`,
+mới có `menu`, `inventory`, `branches`, `settings`, `uploads`, `reports` dùng
+(30/12/2026) — các route còn lại đang viết tay nhiều chỗ `return c.json({ success: false, ... }, 4xx)`. Dùng sẵn `notFound(khoá)`,
 `badRequest(khoá)`, `orNotFound(dòng, khoá)` trong
 [lib/branch-scope.ts](apps/api/src/lib/branch-scope.ts), khoá lấy ở `i18n.ts`.
 
 **Luật cho code mới:** lỗi nghiệp vụ thì **ném `AppError(code, message, status)`**.
 Lợi: mã lỗi và mã HTTP nằm cùng một chỗ, không lệch nhau.
 
-⚠️ **Cái bẫy đang có:** `KNOWN_ERROR_CODES` khớp lỗi bằng cách **so chuỗi**
+⚠️ **Cái bẫy đang có:** `BARE_CODES` khớp lỗi bằng cách **so chuỗi**
 `err.message`. Service ném `new Error("TABLE_NOT_FOUND")` mà quên thêm mã vào
 bảng đó thì ra **lỗi 500 "Lỗi máy chủ"** — người dùng không hiểu gì, còn mình thì
 tìm mãi không ra. Nên **service cũng dùng `AppError`**, đừng ném `Error` chuỗi trần.

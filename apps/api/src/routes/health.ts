@@ -1,32 +1,12 @@
 import { Hono } from "hono";
-import { db } from "@restai/db";
 import { sql } from "drizzle-orm";
+import { db } from "@restai/db";
 import { getRedisStatus } from "../lib/redis.js";
 
-const health = new Hono();
-
-health.get("/", async (c) => {
-  const checks: Record<string, string> = {};
-
-  try {
-    await db.execute(sql`SELECT 1`);
-    checks.database = "ok";
-  } catch {
-    checks.database = "error";
-  }
-
-  checks.redis = await getRedisStatus();
-
-  const allHealthy = Object.values(checks).every((v) => v === "ok");
-
-  return c.json(
-    {
-      status: allHealthy ? "ok" : "degraded",
-      timestamp: new Date().toISOString(),
-      checks,
-    },
-    allHealthy ? 200 : 503,
-  );
+/** Docker và script deploy hỏi đường này: 200 là sống đủ, 503 là đang thiếu DB hoặc Redis. */
+export const health = new Hono().get("/", async (c) => {
+  const database = await db.execute(sql`SELECT 1`).then(() => "ok", () => "error");
+  const checks = { database, redis: await getRedisStatus() };
+  const ok = checks.database === "ok" && checks.redis === "ok";
+  return c.json({ status: ok ? "ok" : "degraded", timestamp: new Date().toISOString(), checks }, ok ? 200 : 503);
 });
-
-export { health };

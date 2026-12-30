@@ -2,21 +2,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/fetcher";
 
-export function useDashboardStats(allBranches?: boolean) {
-  return useQuery({
-    queryKey: ["dashboard", "stats", allBranches],
-    queryFn: () =>
-      apiFetch(`/api/reports/dashboard${allBranches ? "?allBranches=true" : ""}`),
-    refetchInterval: 30000,
-  });
-}
-
-/**
- * 6 đơn mới nhất của chi nhánh (GET /api/orders đã sắp mới → cũ).
- *
- * ⚠️ Máy chủ trả `{ orders, pagination }` chứ không phải mảng. Bản cũ coi nó là
- * mảng nên thẻ "Đơn gần đây" ở Tổng quan LUÔN trống (sửa 16/12/2026).
- */
 export function useRecentOrders() {
   return useQuery<any[]>({
     queryKey: ["orders", "recent"],

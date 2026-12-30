@@ -14,7 +14,7 @@ Thoát 0 là giống hệt, 1 là có chỗ lệch. Báo cáo ở `D:\Projects\_
 
 ## So những gì
 
-- **Câu trả lời**: mã trả về và toàn bộ nội dung của khoảng 1.800 lượt bấm, đủ vai (chưa đăng nhập, bếp, phục vụ, thu ngân, quản lý, chủ).
+- **Câu trả lời**: mã trả về và toàn bộ nội dung của khoảng 2.300 lượt bấm, đủ vai (chưa đăng nhập, bếp, phục vụ, thu ngân, quản lý, chủ), kèm dòng đầu (CORS, giới hạn lượt).
 - **Tin phát cho quầy**: phiếu in, đổi trạng thái bàn. Lệch ở đây là quầy không in dù màn hình vẫn đúng.
 - **Kho dữ liệu**: mọi dòng thêm, đổi, mất ở mọi bảng.
 
@@ -22,16 +22,17 @@ Mã mới sinh, giờ ghi, vé đăng nhập, mật khẩu băm, mã tiền ng�
 
 ## Trước khi tin kết quả
 
-- Sửa gì trong thư mục này thì chạy lại `--thu-bo`: cũ với cũ phải giống hệt, và bản cố ý sai 7 chỗ phải bị bắt đủ 7.
+- Sửa gì trong thư mục này thì chạy lại `--thu-bo`: cũ với cũ phải giống hệt, và bản cố ý sai 9 chỗ phải bị bắt đủ 9.
 - Viết lại một đường mà nó chưa được bấm tới nơi (báo cáo có liệt kê) thì thêm thao tác vào `kich-ban.ts` **trước**, chạy cũ với cũ cho xanh, rồi mới viết lại.
 - Thêm dòng che vào `chuan-hoa.ts` là làm mù đúng chỗ đó. Che càng hẹp càng tốt.
 
-Hai thứ từng gây báo động giả với dữ liệu thật (30/12/2026), nay đã chặn sẵn:
+Ba thứ từng gây báo động giả với dữ liệu thật (30/12/2026), nay đã chặn sẵn:
 
 - **Dòng ghi cùng lượt có giờ trùng nhau.** Kho thử tự lệch mỗi dòng vài phần triệu giây theo thứ tự ghi (`tachGio` trong `cham.ts`). Trên máy chủ thật các dòng này VẪN có thể đổi chỗ, vì chỗ đọc chỉ xếp theo `created_at`.
 - **Đồng hồ Docker nhảy khi vừa mở.** Lượt đo có đồng hồ nhảy bị bỏ, `chay.sh` tự đo lại, tối đa 3 lần.
+- **Danh sách "chưa in" chỉ lấy đơn cũ hơn 45 giây.** Hỏi đúng lúc một đơn vắt qua mốc thì hai bản khác nhau; trước khi đọc lại, bộ chờ cho mọi đơn qua mốc (`choQuaMocIn`).
 
-**Bộ này không kiểm được:** giao diện web, máy in và loa thật, tốc độ, hai máy bấm cùng lúc, ảnh AI, giọng đọc, đường MoMo.
+**Bộ này không kiểm được:** giao diện web, máy in và loa thật, tốc độ, hai máy bấm cùng lúc, ảnh AI, giọng đọc, đường MoMo, mất Redis giữa chừng (30/12/2026 đã thử tay: hai bản như nhau, máy quầy vẫn nhận tin).
 
 ## Dữ liệu thật
 
